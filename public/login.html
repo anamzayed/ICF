@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Log in | International Combat Federation</title>
+  <meta name="description" content="Log in or create a fighter or club account with ICF.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#060914">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="International Combat Federation">
+  <meta property="og:title" content="Log in | International Combat Federation">
+  <meta property="og:description" content="Log in or create a fighter or club account with ICF.">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="en_IN">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@50..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/cover.js"></script>
+  <script defer src="js/config.js"></script>
+  <script defer src="js/content.js"></script>
+  <script defer src="js/demo-data.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/pages/login.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body data-page="login">
+  <header class="site-header" id="site-header"></header>
+  <div id="site-banners"></div>
+  <main id="main" class="auth">
+    <div class="arena arena--auth" aria-hidden="true">
+      <div class="arena__glow arena__glow--red"></div>
+      <div class="arena__glow arena__glow--blue"></div>
+      <div class="arena__beam arena__beam--l"></div>
+      <div class="arena__beam arena__beam--c"></div>
+      <div class="arena__beam arena__beam--r"></div>
+      <svg class="arena__floor" viewBox="0 0 1000 1000" focusable="false">
+        <defs>
+          <linearGradient id="floor-edge" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stop-color="#ff3b4f"/><stop offset="0.5" stop-color="#b9c6ff" stop-opacity="0.55"/><stop offset="1" stop-color="#4f8dff"/>
+          </linearGradient>
+          <radialGradient id="floor-fill" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stop-color="#1a2450" stop-opacity="0.9"/><stop offset="1" stop-color="#0b1124" stop-opacity="0.2"/>
+          </radialGradient>
+        </defs>
+        <polygon class="arena__mat" points="320.1,65.8 679.9,65.8 934.2,320.1 934.2,679.9 679.9,934.2 320.1,934.2 65.8,679.9 65.8,320.1"/>
+        <polygon class="arena__fence" points="320.1,65.8 679.9,65.8 934.2,320.1 934.2,679.9 679.9,934.2 320.1,934.2 65.8,679.9 65.8,320.1"/>
+        <polygon class="arena__fence arena__fence--inner" points="335.4,102.7 664.6,102.7 897.3,335.4 897.3,664.6 664.6,897.3 335.4,897.3 102.7,664.6 102.7,335.4"/>
+        <circle class="arena__center" cx="500" cy="500" r="120"/>
+        <line class="arena__centerline" x1="500" y1="66" x2="500" y2="934"/>
+      </svg>
+      <div class="arena__haze"></div>
+    </div>
+    <div class="container auth__grid">
+      <div class="auth__intro">
+        <p class="auth__display" aria-hidden="true">Your corner</p>
+        <p class="lead">Log in to manage your fighter profile, register for events and follow your bouts.</p>
+        <ul class="auth__points">
+          <li><strong>Fighters</strong> build a profile and register for open events.</li>
+          <li><strong>Clubs</strong> manage their whole team from one account.</li>
+          <li><strong>Fans</strong> don't need an account to <a class="link" href="tickets.html">book tickets</a>.</li>
+        </ul>
+      </div>
+      <div class="auth__forms" id="auth-root"><div class="skeleton skeleton--hero" aria-hidden="true"></div></div>
+    </div>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

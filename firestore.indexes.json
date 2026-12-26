@@ -1,0 +1,14 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "media", "fieldPath": "data", "indexes": [] },
+    { "collectionGroup": "fighters", "fieldPath": "thumb", "indexes": [] },
+    { "collectionGroup": "fighters", "fieldPath": "bio", "indexes": [] },
+    { "collectionGroup": "clubs", "fieldPath": "thumb", "indexes": [] },
+    { "collectionGroup": "events", "fieldPath": "cover", "indexes": [] },
+    { "collectionGroup": "events", "fieldPath": "description", "indexes": [] },
+    { "collectionGroup": "bouts", "fieldPath": "red", "indexes": [] },
+    { "collectionGroup": "bouts", "fieldPath": "blue", "indexes": [] },
+    { "collectionGroup": "messages", "fieldPath": "message", "indexes": [] }
+  ]
+}

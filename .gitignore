@@ -1,0 +1,13 @@
+# Firebase and tool leftovers
+.firebase/
+firebase-debug*.log
+firestore-debug.log
+node_modules/
+
+# Private
+.env
+.env.*
+*serviceAccount*.json
+
+Thumbs.db
+.DS_Store

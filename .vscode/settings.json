@@ -1,0 +1,5 @@
+{
+  // Live Server: open the site at http://localhost, not http://127.0.0.1.
+  // Some YouTube channels (like the one with ICF's Pro Fight Series broadcasts) refuse to play on number addresses.
+  "liveServer.settings.host": "localhost"
+}

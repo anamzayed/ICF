@@ -1,0 +1,338 @@
+rules_version = '2';
+
+// Security rules for the ICF website (Cloud Firestore).
+// Deploy with:  firebase deploy --only firestore
+//
+// Admins are:
+//   1. anyone signed in with an email in ADMIN EMAILS below, once that email is confirmed, and
+//   2. any user whose UID has a document in the "admins" collection (add it in the Firebase console).
+// Keep ADMIN EMAILS the same as adminEmails in public/js/config.js.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isAdminEmail() {
+      // ADMIN EMAILS (lower case)
+      return signedIn() && request.auth.token.email in ['icfofficialindia@gmail.com'];
+    }
+    function isAdmin() {
+      return signedIn() && (
+        (request.auth.token.email_verified == true && isAdminEmail())
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function myRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function text(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function required(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+    // A YYYY-MM-DD deadline includes the whole day in India (IST, UTC+5:30).
+    function beforeDeadline(day) {
+      return day == '' || request.time < timestamp.date(
+        int(day.split('-')[0]), int(day.split('-')[1]), int(day.split('-')[2])
+      ) + duration.value(66600, 's');
+    }
+
+    // ---------- accounts ----------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && incoming().keys().hasOnly(['role', 'name', 'email', 'createdAt'])
+        && (incoming().role in ['fighter', 'club'] || (incoming().role == 'admin' && isAdminEmail()))
+        && text(incoming().name, 80)
+        && text(incoming().email, 120);
+      allow update: if signedIn() && request.auth.uid == uid
+        && changed().hasOnly(['name'])
+        && text(incoming().name, 80);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false; // managed in the Firebase console
+    }
+
+    // ---------- site settings ----------
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- photos (stored as compressed data URLs) ----------
+    match /media/{id} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if signedIn()
+        && id.matches(request.auth.uid + '_[a-z0-9]+')
+        && incoming().keys().hasOnly(['ownerUid', 'data', 'createdAt'])
+        && incoming().ownerUid == request.auth.uid
+        && incoming().data is string
+        && incoming().data.size() < 1000000;
+      allow update: if false;
+      allow delete: if signedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // ---------- events, fight cards ----------
+    match /events/{id} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /bouts/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- fight videos (links to YouTube; the videos themselves stay on YouTube) ----------
+    function validVideo(d) {
+      return d.keys().hasOnly(['youtubeId', 'title', 'kind', 'eventId', 'boutId', 'fighterIds', 'createdAt', 'updatedAt'])
+        && d.youtubeId is string && d.youtubeId.matches('[A-Za-z0-9_-]{11}')
+        && required(d.title, 120)
+        && d.kind in ['fight', 'event', 'highlights', 'weighin', 'interview', 'promo']
+        && text(d.eventId, 80)
+        && text(d.boutId, 80)
+        && d.fighterIds is list && d.fighterIds.size() <= 2;
+    }
+    match /videos/{id} {
+      allow read: if true;
+      allow create, update: if isAdmin() && validVideo(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // ---------- fighters ----------
+    function validFighter(d) {
+      return d.keys().hasOnly([
+          'firstName', 'lastName', 'nickname', 'gender', 'city', 'state', 'country',
+          'heightCm', 'weightKg', 'reachCm', 'stance', 'disciplines', 'level',
+          'wins', 'losses', 'draws', 'clubName', 'coach', 'instagram', 'bio', 'thumb', 'photoId',
+          'ownerUid', 'clubId', 'verified', 'featured', 'createdAt', 'updatedAt'])
+        && required(d.firstName, 40)
+        && text(d.lastName, 40)
+        && text(d.nickname, 40)
+        && text(d.clubName, 80)
+        && text(d.bio, 600)
+        && text(d.thumb, 300000)
+        && text(d.photoId, 80)
+        && d.wins is number && d.losses is number && d.draws is number
+        && d.disciplines is list && d.disciplines.size() <= 8;
+    }
+
+    match /fighters/{id} {
+      allow read: if resource.data.verified == true
+        || (signedIn() && resource.data.ownerUid == request.auth.uid)
+        || isAdmin();
+
+      // A fighter account owns one profile (its ID is the account's UID).
+      // A club account owns many (any ID), and must have a club profile first.
+      allow create: if signedIn() && validFighter(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().verified == false
+        && incoming().featured == false
+        && (
+          (id == request.auth.uid && incoming().clubId == null && myRole() == 'fighter')
+          || (id != request.auth.uid && incoming().clubId == request.auth.uid && myRole() == 'club'
+              && exists(/databases/$(database)/documents/clubs/$(request.auth.uid)))
+        );
+
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.ownerUid == request.auth.uid
+            && validFighter(incoming())
+            && !changed().hasAny(['ownerUid', 'clubId', 'verified', 'featured', 'createdAt']));
+
+      allow delete: if signedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      // Date of birth, phone, emergency contact, medical notes: owner and admins only.
+      match /private/{docId} {
+        allow read: if signedIn() && (
+          get(/databases/$(database)/documents/fighters/$(id)).data.ownerUid == request.auth.uid
+          || isAdmin());
+        allow write: if signedIn() && docId == 'info'
+          && (request.resource == null || (
+              request.resource.data.keys().hasOnly(['dob', 'phone', 'email', 'emergencyName', 'emergencyPhone',
+                'bloodGroup', 'medical', 'guardianName', 'guardianPhone'])
+              && text(request.resource.data.medical, 600)))
+          && (getAfter(/databases/$(database)/documents/fighters/$(id)).data.ownerUid == request.auth.uid
+              || isAdmin());
+      }
+    }
+
+    // ---------- clubs (ID is the club account's UID) ----------
+    function validClub(d) {
+      return d.keys().hasOnly([
+          'name', 'city', 'state', 'headCoach', 'founded', 'instagram', 'about', 'disciplines',
+          'thumb', 'photoId', 'ownerUid', 'verified', 'createdAt', 'updatedAt'])
+        && required(d.name, 80)
+        && text(d.about, 600)
+        && text(d.thumb, 300000)
+        && text(d.photoId, 80);
+    }
+
+    match /clubs/{id} {
+      allow read: if resource.data.verified == true
+        || (signedIn() && id == request.auth.uid)
+        || isAdmin();
+      allow create: if signedIn() && id == request.auth.uid
+        && validClub(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().verified == false
+        && myRole() == 'club';
+      allow update: if isAdmin()
+        || (signedIn() && id == request.auth.uid
+            && validClub(incoming())
+            && !changed().hasAny(['ownerUid', 'verified', 'createdAt']));
+      allow delete: if isAdmin();
+
+      match /private/{docId} {
+        allow read: if signedIn() && (id == request.auth.uid || isAdmin());
+        allow write: if signedIn() && docId == 'info'
+          && (request.resource == null || request.resource.data.keys().hasOnly(['phone', 'email', 'address']))
+          && (id == request.auth.uid || isAdmin());
+      }
+    }
+
+    // ---------- fight registrations (ID is eventId_fighterId) ----------
+    function validRegistration(id, d) {
+      let fighter = get(/databases/$(database)/documents/fighters/$(d.fighterId)).data;
+      let event = get(/databases/$(database)/documents/events/$(d.eventId)).data;
+      return signedIn()
+        && id == d.eventId + '_' + d.fighterId
+        && d.keys().hasOnly([
+          'eventId', 'fighterId', 'discipline', 'weightClass', 'weightKg', 'level', 'notes',
+          'eventTitle', 'fighterName', 'clubId', 'clubName', 'ownerUid', 'status', 'adminNote', 'boutId',
+          'createdAt', 'updatedAt'])
+        && d.ownerUid == request.auth.uid
+        && fighter.ownerUid == request.auth.uid
+        && d.clubId == fighter.clubId
+        && event.published == true
+        && event.status == 'upcoming'
+        && event.registrationOpen == true
+        && beforeDeadline(event.registrationDeadline)
+        && d.eventTitle == event.title
+        && d.status == 'pending'
+        && d.adminNote == ''
+        && d.boutId == ''
+        && text(d.notes, 600)
+        && text(d.fighterName, 90);
+    }
+
+    match /registrations/{id} {
+      allow read: if (signedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if validRegistration(id, incoming());
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.ownerUid == request.auth.uid && (
+            // withdraw
+            (changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'withdrawn')
+            // register again after withdrawing
+            || (resource.data.status == 'withdrawn' && validRegistration(id, incoming()))
+          ));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- ticket bookings (ID is the booking code) ----------
+    function validBooking(d) {
+      let event = get(/databases/$(database)/documents/events/$(d.eventId)).data;
+      let tier = event.tiers[d.tierId];
+      return d.keys().hasOnly([
+          'eventId', 'eventTitle', 'eventStartsAt', 'venue', 'tierId', 'tierName', 'unitPrice', 'qty', 'total',
+          'name', 'phone', 'email', 'uid', 'paymentMethod', 'utr', 'status', 'checkedIn', 'checkedInAt',
+          'createdAt', 'updatedAt'])
+        && event.published == true
+        && event.status == 'upcoming'
+        && event.ticketsOpen == true
+        && tier.get('soldOut', false) == false
+        && d.qty is int && d.qty >= 1 && d.qty <= 10
+        && d.unitPrice == tier.price
+        && d.total == tier.price * d.qty
+        && d.tierName == tier.name
+        && d.eventTitle == event.title
+        && d.eventStartsAt == event.startsAt
+        && text(d.venue, 200)
+        && required(d.name, 80)
+        && required(d.phone, 20)
+        && text(d.email, 120)
+        && text(d.utr, 30)
+        && d.paymentMethod in ['upi', 'venue']
+        && d.status == 'pending'
+        && d.checkedIn == false
+        && d.checkedInAt == null
+        && ((request.auth == null && d.uid == null) || (request.auth != null && d.uid == request.auth.uid));
+    }
+
+    match /tickets/{code} {
+      // Anyone with the booking code can open the booking. Only admins can list all bookings.
+      allow get: if true;
+      allow list: if (signedIn() && resource.data.uid == request.auth.uid) || isAdmin();
+      allow create: if code.matches('ICF-[2-9A-Z]{4}-[2-9A-Z]{4}') && validBooking(incoming());
+      // The buyer can add the UPI payment reference (UTR) while the booking is pending.
+      allow update: if isAdmin()
+        || (resource.data.status == 'pending'
+            && changed().hasOnly(['utr', 'updatedAt'])
+            && text(incoming().utr, 30));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- contact form ----------
+    match /messages/{id} {
+      allow create: if incoming().keys().hasOnly(['name', 'email', 'phone', 'subject', 'message', 'read', 'createdAt'])
+        && required(incoming().name, 80)
+        && text(incoming().email, 120)
+        && text(incoming().phone, 20)
+        && text(incoming().subject, 120)
+        && required(incoming().message, 2000)
+        && incoming().read == false;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------- shop ----------
+    function validProduct(d) {
+      return d.keys().hasOnly(['name', 'price', 'description', 'sizes', 'thumb', 'inStock', 'published', 'sort', 'createdAt', 'updatedAt'])
+        && required(d.name, 80)
+        && d.price is int && d.price > 0 && d.price <= 100000
+        && text(d.description, 600)
+        && d.sizes is list && d.sizes.size() <= 12
+        && text(d.thumb, 300000)
+        && d.inStock is bool && d.published is bool;
+    }
+    match /products/{id} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow create, update: if isAdmin() && validProduct(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Anyone can send an order. The price must match the product, which must be in the shop and in stock.
+    match /orders/{id} {
+      allow create: if incoming().keys().hasOnly(['ref', 'productId', 'productName', 'size', 'qty', 'unitPrice', 'total',
+            'name', 'phone', 'email', 'delivery', 'address', 'note', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && required(incoming().name, 80)
+        && required(incoming().phone, 20)
+        && text(incoming().email, 120)
+        && text(incoming().address, 300)
+        && text(incoming().note, 600)
+        && text(incoming().size, 20)
+        && incoming().delivery in ['pickup', 'courier']
+        && incoming().qty is int && incoming().qty >= 1 && incoming().qty <= 10
+        && incoming().status == 'new'
+        && incoming().adminNote == ''
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.published == true
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.inStock == true
+        && incoming().unitPrice == get(/databases/$(database)/documents/products/$(incoming().productId)).data.price
+        && incoming().total == incoming().unitPrice * incoming().qty;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fight videos | International Combat Federation</title>
+  <meta name="description" content="Watch ICF full fights, highlights, weigh-ins and interviews.">
+  <meta name="theme-color" content="#060914">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="International Combat Federation">
+  <meta property="og:title" content="Fight videos | International Combat Federation">
+  <meta property="og:description" content="Watch ICF full fights, highlights, weigh-ins and interviews.">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="en_IN">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@50..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/cover.js"></script>
+  <script defer src="js/config.js"></script>
+  <script defer src="js/content.js"></script>
+  <script defer src="js/demo-data.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/pages/videos.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body data-page="videos">
+  <header class="site-header" id="site-header"></header>
+  <div id="site-banners"></div>
+  <main id="main">
+    <section class="page-head ">
+      <div class="page-head__glow" aria-hidden="true"></div>
+      <div class="container">
+        <h1 class="page-title">Fight videos</h1>
+        <p class="lead">Full fights, highlights, weigh-ins and interviews from ICF events.</p>
+      </div>
+    </section>
+    <section class="section section--tight" aria-label="Videos">
+      <div class="container">
+        <form class="filters" id="filters" role="search" aria-label="Filter videos">
+          <label class="mini-field"><span>Type</span><select name="kind"><option value="">All types</option></select></label>
+          <label class="mini-field"><span>Event</span><select name="event"><option value="">All events</option></select></label>
+        </form>
+        <p class="result-count" id="video-count" aria-live="polite"></p>
+        <div id="video-results"><div class="video-grid"><div class="skeleton skeleton--video" aria-hidden="true"></div><div class="skeleton skeleton--video" aria-hidden="true"></div><div class="skeleton skeleton--video" aria-hidden="true"></div></div></div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>

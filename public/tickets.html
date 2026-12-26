@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Book tickets | International Combat Federation</title>
+  <meta name="description" content="Book tickets for ICF fight nights in Kozhikode. Pay by UPI and show the QR code at the entrance.">
+  <meta name="theme-color" content="#060914">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="International Combat Federation">
+  <meta property="og:title" content="Book tickets | International Combat Federation">
+  <meta property="og:description" content="Book tickets for ICF fight nights in Kozhikode. Pay by UPI and show the QR code at the entrance.">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="en_IN">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@50..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/cover.js"></script>
+  <script defer src="js/config.js"></script>
+  <script defer src="js/content.js"></script>
+  <script defer src="js/demo-data.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/pages/tickets.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body data-page="tickets">
+  <header class="site-header" id="site-header"></header>
+  <div id="site-banners"></div>
+  <main id="main">
+    <section class="page-head ">
+      <div class="page-head__glow" aria-hidden="true"></div>
+      <div class="container">
+        <h1 class="page-title">Book tickets</h1>
+        <p class="lead">Entry and tickets for ICF fight nights and championships.</p>
+      </div>
+    </section>
+    <section class="section section--tight" id="book" aria-label="Book online">
+      <div class="container" id="book-root"><div class="skeleton skeleton--hero" aria-hidden="true"></div></div>
+    </section>
+    <section class="section section--tight" id="tix-help" aria-label="Booking help">
+      <div class="container tix-help">
+        <div class="panel panel--quiet howbook">
+          <h2 class="h3">How booking works</h2>
+          <ol class="howbook__steps">
+            <li><span class="howbook__n num" aria-hidden="true">1</span><span><b>Choose your seats</b>Pick the event, ticket type and how many.</span></li>
+            <li><span class="howbook__n num" aria-hidden="true">2</span><span><b>Pay</b>Pay by UPI, or at the entrance where ICF offers it.</span></li>
+            <li><span class="howbook__n num" aria-hidden="true">3</span><span><b>Show your QR code</b>Your ticket has a QR code. Show it at the entrance.</span></li>
+          </ol>
+        </div>
+        <div class="panel panel--quiet find">
+          <div>
+            <h2 class="h3" id="find-title">Find a booking</h2>
+            <p class="muted">Enter the booking code from your ticket to see it again.</p>
+          </div>
+          <form id="find-form" class="find__form" novalidate>
+            <div class="field field--full"><label class="sr-only" for="find-code">Booking code</label><input id="find-code" name="code" placeholder="ICF-XXXX-XXXX" autocapitalize="characters" autocomplete="off" spellcheck="false"><p class="field__error" hidden></p></div>
+            <button class="btn btn--ghost" type="submit">Open booking</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer" id="site-footer"></footer>
+</body>
+</html>
