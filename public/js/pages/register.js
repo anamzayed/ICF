@@ -14,37 +14,10 @@
     const c = list.find((x) => x.id === ev.id) || list.find((x) => ICF.util.lower(x.title) === ICF.util.lower(ev.title));
     return c && Array.isArray(c.categories) && c.categories.length ? c : null;
   }
-  const isOpenClass = (w) => /\+$/.test(String(w));
-  const baseKg = (w) => parseFloat(w);
-  const weightText = (w) => w + ' kg';
-  const weightLabel = (w) => (isOpenClass(w) ? w + ' kg' : 'Up to ' + w + ' kg');
+  const W = ICF.util.weights;
   // What is saved with the registration and shown to ICF, e.g. "Junior, 57 kg" or "Youth, 91+ kg"
-  const entryText = (g, w) => g.name + ', ' + weightText(w);
+  const entryText = (g, w) => g.name + ', ' + W.text(w);
   const ageText = (g) => (g.maxAge == null ? g.minAge + ' years and above' : g.minAge + ' to ' + g.maxAge + ' years');
-  // Age in the championship year, counted by birth year
-  function ageIn(dob, year) {
-    const y = parseInt(String(dob || '').slice(0, 4), 10);
-    return y > 1900 ? year - y : null;
-  }
-  function groupsFor(poster, age) {
-    if (age == null) return poster.categories;
-    return poster.categories.filter((g) => age >= g.minAge && (g.maxAge == null || age <= g.maxAge));
-  }
-  // The age-specific group first (Masters before Seniors), else the first that fits
-  function bestGroup(groups) {
-    return groups.slice().sort((a, b) => b.minAge - a.minAge)[0] || null;
-  }
-  // The lightest category the weight fits; above the last limit, the open class it falls in
-  function weightFor(g, kg) {
-    const n = Number(kg);
-    if (!g || !n) return null;
-    const limits = g.weights.filter((w) => !isOpenClass(w));
-    const fit = limits.find((w) => n <= w);
-    if (fit != null) return fit;
-    const open = g.weights.filter(isOpenClass);
-    if (!open.length) return null;
-    return open.filter((w) => n > baseKg(w)).pop() || open[0];
-  }
 
   ICF.pages.register = async function ({ store, ui, session }) {
     const { html, $, fmt, icon, enc } = ui;
@@ -145,7 +118,9 @@
       fighterId: (roster.find((f) => f.id === ui.param('fighter')) || roster[0]).id,
       dob: '',
       group: '',
-      weightPicked: false
+      ruleset: '', // the kickboxing event, like "K1"
+      weight: '', // the weight category, like "57 kg", once picked
+      follow: true // it still goes with the current weight, because nobody picked another one
     };
     const ev = () => events.find((e) => e.id === state.eventId);
     const fighter = () => roster.find((f) => f.id === state.fighterId);
@@ -156,6 +131,13 @@
     };
     const discOptions = (e) => (e.disciplines && e.disciplines.length ? e.disciplines : ui.disciplines());
 
+    // Kickboxing has its own events (K1, Low kick...). Other disciplines don't ask.
+    const kickEvents = (window.ICF_CONFIG || {}).kickboxingEvents || [];
+    const kickField = (disc) => (disc === 'Kickboxing' && kickEvents.length
+      ? ui.field({ name: 'ruleset', label: 'Kickboxing event', type: 'select', required: true, span: 'full', options: kickEvents.map((k) => [k, k]), placeholder: 'Choose an event' }, state.ruleset)
+      : '');
+
+    await loadFighter(); // before the form is drawn, so its button works from the moment it shows
     root.innerHTML = String(html`<div class="reg-grid">
       <form class="panel" id="reg-form" novalidate>
         <h2 class="h3">Registration details</h2>
@@ -174,8 +156,8 @@
         <h2 class="h3">What happens next</h2>
         <ol class="steps-mini">
           <li>ICF reviews the registration.</li>
-          <li>The status changes to <strong>Approved</strong> or <strong>Declined</strong>. You can see it below and in your dashboard.</li>
-          <li>Approved fighters are matched with an opponent in the same age group and weight category.</li>
+          <li>The status changes to <strong>Approved</strong> or <strong>Declined</strong>. Approved fighters get an entry number. You can see both below and in your dashboard.</li>
+          <li>ICF matches approved fighters in the same age group and weight category. The bout and its time show in your dashboard.</li>
         </ol>
       </aside>
     </div>
@@ -188,27 +170,34 @@
 
     /* The fields of a poster event: age group and weight category */
     function posterFields(e, f, poster) {
-      const age = ageIn(state.dob, poster.ageYear);
-      const fits = groupsFor(poster, age);
+      const age = W.ageIn(state.dob, poster.ageYear);
+      const fits = W.groupsFor(poster, age);
       if (age != null && !fits.length) {
         return html`<div class="field field--full"><p class="note note--warn">${icon('info')}By date of birth this fighter is ${age} in ${poster.ageYear}. The championship's age groups start at ${poster.categories[0].minAge}.</p></div>`;
       }
-      if (!fits.some((g) => g.id === state.group)) state.group = (bestGroup(fits) || {}).id || '';
+      if (!fits.some((g) => g.id === state.group)) state.group = (W.bestGroup(fits) || {}).id || '';
       const g = poster.categories.find((x) => x.id === state.group);
       const kg = form.elements.weightKg ? form.elements.weightKg.value : f.weightKg;
-      const pick = weightFor(g, kg);
+      const { pick, follow } = W.start(g, state.weight, kg);
+      state.follow = follow;
+      const why = !g ? 'Choose the age group first.'
+        : pick == null ? 'Enter the current weight to get a suggestion.'
+          : follow ? 'Suggested from the current weight.' : '';
       return html`
         ${ui.field({ name: 'ageGroup', label: 'Age group', type: 'select', required: true, options: fits.map((x) => [x.id, x.name + ' (' + ageText(x) + ')']), placeholder: fits.length > 1 && age == null ? 'Choose an age group' : '',
           help: age != null ? 'From the date of birth: ' + age + ' in ' + poster.ageYear + '.' + (fits.length > 1 ? ' Fits more than one group: choose one.' : '') : 'Add a date of birth to the fighter profile to pick this for you.' }, state.group)}
         ${ui.field({ name: 'weightKg', label: 'Current weight', type: 'number', required: true, min: 10, max: 250, step: 0.1, suffix: 'kg', inputmode: 'decimal' }, kg || '')}
         ${ui.field({ name: 'weightClass', label: 'Weight category', type: 'select', required: true, span: 'full', placeholder: 'Choose a weight category',
-          options: g ? g.weights.map((w) => [entryText(g, w), weightLabel(w)]) : [],
-          help: g ? (pick != null ? 'Suggested from the current weight.' : 'Enter the current weight to get a suggestion.') + ' The fighter must make the weight at the weigh-in.' : 'Choose the age group first.' }, g && pick != null ? entryText(g, pick) : '')}
-        <div class="field field--half"><span class="field__label">Discipline</span><p class="field__static">Kickboxing</p></div>
+          options: g ? g.weights.map((w) => [entryText(g, w), W.label(w)]) : [],
+          help: why + (g ? ' The fighter must make the weight at the weigh-in.' : '') }, g && pick != null ? entryText(g, pick) : '')}
+        <div class="field field--full"><span class="field__label">Discipline</span><p class="field__static">Kickboxing</p></div>
+        ${kickField('Kickboxing')}
         <div class="field field--half"><span class="field__label">Level</span><p class="field__static">Amateur</p></div>`;
     }
 
-    async function loadDob() {
+    async function loadFighter() {
+      state.weight = '';
+      state.follow = true;
       state.dob = '';
       try {
         const p = await store.getFighterPrivate(state.fighterId);
@@ -219,7 +208,7 @@
       const box = $('#minor-consent');
       const age = ui.ageFrom(state.dob);
       box.innerHTML = age != null && age < 18
-        ? String(ui.field({ name: 'guardian', type: 'toggle', required: true, label: 'The fighter is under 18. A parent has agreed to this registration and their details are in the fighter profile.' }))
+        ? String(ui.field({ name: 'guardian', type: 'toggle', required: true, label: 'The fighter is under 18. A parent or guardian has agreed to this registration and their details are in the fighter profile.' }))
         : '';
     }
     function renderFields() {
@@ -230,12 +219,14 @@
       if (poster) {
         body = posterFields(e, f, poster);
       } else {
-        const suggested = ui.classFor(f.weightKg);
+        const suggested = ui.classOfFighter(f);
         const classOpts = classOptions(e);
         const pick = suggested && classOpts.some((o) => o[0] === suggested.id) ? suggested.id : '';
+        const disc = (f.disciplines || []).find((d) => discOptions(e).includes(d)) || '';
         body = html`
-          ${ui.field({ name: 'discipline', label: 'Discipline', type: 'select', required: true, options: discOptions(e), placeholder: 'Choose a discipline' }, (f.disciplines || []).find((d) => discOptions(e).includes(d)) || '')}
-          ${ui.field({ name: 'weightClass', label: 'Weight class', type: 'select', required: true, options: classOpts, placeholder: 'Choose a weight class', help: suggested ? 'Suggested from the profile weight of ' + f.weightKg + ' kg.' : 'Add a weight to the fighter profile to get a suggestion.' }, pick)}
+          ${ui.field({ name: 'discipline', label: 'Discipline', type: 'select', required: true, span: 'full', options: discOptions(e), placeholder: 'Choose a discipline' }, disc)}
+          <div id="kick-event" class="field--full" ${disc === 'Kickboxing' ? '' : ui.raw('hidden')}>${kickField(disc)}</div>
+          ${ui.field({ name: 'weightClass', label: 'Weight class', type: 'select', required: true, options: classOpts, placeholder: 'Choose a weight class', help: suggested ? 'From the fighter profile.' : 'Add a weight to the fighter profile to get a suggestion.' }, pick)}
           ${ui.field({ name: 'weightKg', label: 'Current weight', type: 'number', required: true, min: 30, max: 250, step: 0.1, suffix: 'kg', inputmode: 'decimal' }, f.weightKg || '')}
           ${ui.field({ name: 'level', label: 'Level', type: 'radios', required: true, options: [['amateur', 'Amateur'], ['semi-pro', 'Semi-pro'], ['pro', 'Professional']] }, f.level || 'amateur')}`;
       }
@@ -245,7 +236,7 @@
           ? ui.field({ name: 'fighterId', label: 'Fighter', type: 'select', required: true, span: poster ? 'full' : '', options: roster.map((x) => [x.id, ICF.util.fullName(x) + (x.weightKg ? ', ' + x.weightKg + ' kg' : '')]) }, state.fighterId)
           : html`<div class="field ${poster ? 'field--full' : 'field--half'}"><span class="field__label">Fighter</span><p class="field__static">${ICF.util.fullName(f)}</p></div>`}
         ${body}
-        ${ui.field({ name: 'notes', label: 'Notes for ICF', type: 'textarea', rows: 3, maxlength: 600, optional: true, span: 'full', placeholder: poster ? 'Coach name, or anything else ICF should know.' : 'Preferred opponent, dates you can\u2019t make, or anything else ICF should know.' })}`);
+        ${ui.field({ name: 'notes', label: 'Notes for ICF', type: 'textarea', rows: 3, maxlength: 600, optional: true, span: 'full', placeholder: poster ? 'Anything else ICF should know.' : 'Preferred opponent, dates you can\u2019t make, or anything else ICF should know.' })}`);
       const dup = existing();
       const note = $('#dup-note');
       note.hidden = !dup;
@@ -255,8 +246,8 @@
     }
     async function changeFighter() {
       state.group = '';
-      state.weightPicked = false;
-      await loadDob();
+      state.ruleset = '';
+      await loadFighter();
       if (form.elements.weightKg) form.elements.weightKg.value = fighter().weightKg || '';
       renderFields();
     }
@@ -266,13 +257,13 @@
         ? ui.table([
             { label: 'Event', cell: (r) => html`<a class="link" href="event.html?id=${enc(r.eventId)}">${r.eventTitle}</a>` },
             { label: 'Fighter', cell: (r) => r.fighterName },
-            { label: 'Category', cell: (r) => html`${ui.className(r.weightClass)}<span class="muted"> ${r.discipline}</span>` },
+            { label: 'Entry no.', cell: (r) => (['approved', 'matched'].includes(r.status) && r.entryNo ? html`<strong class="num">${r.entryNo}</strong>` : html`<span class="muted">\u2014</span>`) },
+            { label: 'Category', cell: (r) => html`${ui.className(r.weightClass)}<span class="muted"> ${ui.disciplineText(r)}</span>` },
             { label: 'Status', cell: (r) => html`${ui.pill('reg', r.status)}${r.adminNote ? html`<span class="cell-note">${r.adminNote}</span>` : ''}` },
             { label: '', cls: 'cell-actions', cell: (r) => (['pending', 'approved'].includes(r.status) ? html`<button class="btn btn--ghost btn--sm" type="button" data-withdraw="${r.id}">Withdraw</button>` : '') }
           ], rows)
         : html`<p class="muted">No event registrations yet. They appear here with their status.</p>`);
     }
-    await loadDob();
     renderFields();
     renderMine();
 
@@ -307,12 +298,24 @@
         renderFields();
         return;
       }
-      if (name === 'weightClass') state.weightPicked = true;
-      if (name === 'weightKg' && posterOf(ev()) && !state.weightPicked) {
-        // Follow the weight until a category is picked by hand
-        const g = posterOf(ev()).categories.find((x) => x.id === state.group);
-        const pick = weightFor(g, e.target.value);
-        if (g && pick != null) form.elements.weightClass.value = entryText(g, pick);
+      if (name === 'ruleset') state.ruleset = e.target.value;
+      if (name === 'discipline') {
+        const box = $('#kick-event');
+        box.innerHTML = String(kickField(e.target.value));
+        box.hidden = !box.innerHTML;
+      }
+      const poster = posterOf(ev());
+      const g = poster && poster.categories.find((x) => x.id === state.group);
+      if (g && (name === 'weightClass' || name === 'weightKg')) {
+        // The category goes with the weight until another one is picked by hand
+        const fits = W.fit(g, form.elements.weightKg.value);
+        if (name === 'weightClass') {
+          state.weight = ICF.util.classParts(e.target.value).weight;
+          state.follow = fits != null && W.text(fits) === state.weight;
+        } else if (state.follow && fits != null) {
+          state.weight = W.text(fits);
+          form.elements.weightClass.value = entryText(g, fits);
+        }
       }
       if (name === 'weightKg' || name === 'weightClass') checkWeight();
     });
@@ -327,6 +330,7 @@
           eventId: state.eventId,
           fighterId: state.fighterId,
           discipline: poster ? 'Kickboxing' : form.elements.discipline.value,
+          ruleset: form.elements.ruleset ? form.elements.ruleset.value : '',
           weightClass: form.elements.weightClass.value,
           weightKg: form.elements.weightKg.value,
           level: poster ? 'amateur' : ($('input[name=level]:checked', form) || {}).value,

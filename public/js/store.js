@@ -89,6 +89,46 @@
     return m ? m[1] : '';
   }
   const fullName = (f) => [f && f.firstName, f && f.lastName].filter(Boolean).join(' ');
+  const unique = (list) => Array.from(new Set(list.filter(Boolean)));
+  // A championship class as the registration form saves it: "Seniors, 66 kg" is the age group and the weight category
+  function classParts(v) {
+    const m = /^(.+), (\d+(?:\.\d+)?\+? kg)$/.exec(String(v || ''));
+    return m ? { group: m[1], weight: m[2] } : { group: '', weight: '' };
+  }
+  /* ---------- weight categories ----------
+     From the championship poster (js/content.js): every age group has its own list. A number is an upper limit
+     (57 is "up to 57 kg"); "45+" is the open class above the last limit. Fighter profiles use the named classes in Settings instead (Flyweight...). */
+  const weights = (() => {
+    const isOpen = (w) => /\+$/.test(String(w));
+    const text = (w) => w + ' kg';
+    const label = (w) => (isOpen(w) ? text(w) : 'Up to ' + text(w));
+    // Age in a year, counted by birth year
+    function ageIn(dob, year) {
+      const y = parseInt(String(dob || '').slice(0, 4), 10);
+      return y > 1900 ? year - y : null;
+    }
+    const groupsFor = (table, age) => (age == null ? table.categories : table.categories.filter((g) => age >= g.minAge && (g.maxAge == null || age <= g.maxAge)));
+    // The age-specific group first (Masters before Seniors), else the first that fits
+    const bestGroup = (groups) => groups.slice().sort((a, b) => b.minAge - a.minAge)[0] || null;
+    // The lightest category the weight fits; above the last limit, the open class it falls in
+    function fit(g, kg) {
+      const n = Number(kg);
+      if (!g || !n) return null;
+      const under = g.weights.find((w) => !isOpen(w) && n <= w);
+      if (under != null) return under;
+      const open = g.weights.filter(isOpen);
+      return open.filter((w) => n > parseFloat(w)).pop() || open[0] || null;
+    }
+    // The category a form starts with: the saved one ("57 kg") if the age group has it, else the one the weight fits.
+    // follow: it still goes with the weight, because nobody picked another one.
+    function start(g, saved, kg) {
+      const fits = fit(g, kg);
+      const own = g ? g.weights.find((w) => text(w) === saved) : null;
+      return own == null ? { pick: fits, follow: true } : { pick: own, follow: own === fits };
+    }
+    return { text, label, ageIn, groupsFor, bestGroup, fit, start };
+  })();
+  const boutNames = (b) => [b.red, b.blue].map((c) => (c && c.name) || 'To be announced').join(' vs ');
   const recordText = (f) => int(f && f.wins) + '-' + int(f && f.losses) + '-' + int(f && f.draws);
   const withId = (id, v) => Object.assign({ id }, copy(v));
   const byStart = (a, b) => String(a.startsAt || '9999').localeCompare(String(b.startsAt || '9999'));
@@ -99,7 +139,20 @@
     return ADMIN_EMAILS.includes(lower(email)) || lower(email) === DEMO_ADMIN ? 'admin' : 'fighter';
   }
 
+  /* ---------- entry numbers: letters and a running number, like ICFNAC000501 ----------
+     A fighter gets one when ICF approves the registration. Events that use the same letters share one count,
+     kept in counters/<letters>, so no number is given twice. */
+  const ENTRY = Object.assign({ letters: 'ICFNAC', first: 501 }, CFG.entryNumbers);
+  const entryLetters = (v) => str(v, 12).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  const entryNo = (letters, n) => letters + String(n).padStart(6, '0');
+  const entrySeries = (ev) => ({ letters: (ev && ev.entryLetters) || ENTRY.letters, first: (ev && ev.entryFirst) || ENTRY.first });
+  const nextEntry = (first, last) => Math.max(first, (last || 0) + 1);
+
   /* ---------- cleaners: every write goes through one of these ---------- */
+  // Kept with the private details: only the account's owner and ICF admins can read them
+  function cleanContacts(d) {
+    return { coachPhone: str(d.coachPhone, 20), managerName: str(d.managerName, 60), managerPhone: str(d.managerPhone, 20) };
+  }
   function cleanFighter(d) {
     d = d || {};
     return {
@@ -112,6 +165,7 @@
       country: str(d.country, 60),
       heightCm: num(d.heightCm),
       weightKg: num(d.weightKg),
+      weightCategory: slug(d.weightCategory), // the weight class picked in the profile: "lightweight"
       reachCm: num(d.reachCm),
       stance: ['orthodox', 'southpaw', 'switch'].includes(d.stance) ? d.stance : '',
       disciplines: list(d.disciplines).slice(0, 8),
@@ -129,17 +183,18 @@
   }
   function cleanFighterPrivate(d) {
     d = d || {};
-    return {
+    return Object.assign(cleanContacts(d), {
       dob: str(d.dob, 10),
       phone: str(d.phone, 20),
       email: str(d.email, 120),
       emergencyName: str(d.emergencyName, 60),
       emergencyPhone: str(d.emergencyPhone, 20),
       bloodGroup: str(d.bloodGroup, 5),
+      address: str(d.address, 200),
       medical: str(d.medical, 600),
       guardianName: str(d.guardianName, 60),
       guardianPhone: str(d.guardianPhone, 20)
-    };
+    });
   }
   function cleanClub(d) {
     d = d || {};
@@ -158,7 +213,11 @@
   }
   function cleanClubPrivate(d) {
     d = d || {};
-    return { phone: str(d.phone, 20), email: str(d.email, 120), address: str(d.address, 200) };
+    return Object.assign(cleanContacts(d), { phone: str(d.phone, 20), email: str(d.email, 120), address: str(d.address, 200) });
+  }
+  function cleanReferee(d) {
+    d = d || {};
+    return { name: str(d.name, 60), phone: str(d.phone, 20), licenceNo: str(d.licenceNo, 40) };
   }
   function tierList(tiers) {
     if (Array.isArray(tiers)) return tiers;
@@ -183,6 +242,7 @@
       title: str(d.title, 80),
       tagline: str(d.tagline, 140),
       startsAt: str(d.startsAt, 40),
+      endsOn: str(d.endsOn, 10), // the last day, for an event longer than one day
       venue: str(d.venue, 80),
       address: str(d.address, 160),
       city: str(d.city, 60),
@@ -194,6 +254,8 @@
       weightClasses: list(d.weightClasses),
       registrationOpen: bool(d.registrationOpen),
       registrationDeadline: str(d.registrationDeadline, 10),
+      entryLetters: entryLetters(d.entryLetters),
+      entryFirst: Math.min(999999, int(d.entryFirst)),
       ticketsOpen: bool(d.ticketsOpen),
       tiers: cleanTiers(d.tiers),
       published: bool(d.published),
@@ -202,38 +264,46 @@
   }
   function cleanCorner(c) {
     c = c || {};
-    return {
-      fighterId: str(c.fighterId, 80),
-      name: str(c.name, 80),
-      nickname: str(c.nickname, 40),
-      club: str(c.club, 80),
-      record: str(c.record, 20),
-      thumb: img(c.thumb)
-    };
+    return { fighterId: str(c.fighterId, 80), name: str(c.name, 80), club: str(c.club, 80), record: str(c.record, 20) };
   }
   function cleanResult(r) {
     if (!r || !['red', 'blue', 'draw', 'nc'].includes(r.winner)) return null;
     return { winner: r.winner, method: str(r.method, 60), round: int(r.round) || null, time: str(r.time, 8) };
   }
+  // The result is saved on its own, with saveResult
   function cleanBout(d) {
     d = d || {};
     const red = cleanCorner(d.red);
     const blue = cleanCorner(d.blue);
+    const refereeId = str(d.refereeId, 80);
     return {
       eventId: str(d.eventId, 80),
-      order: int(d.order),
+      order: Math.min(9999, int(d.order)), // the bout number: 1 is the first bout
+      startsAt: str(d.startsAt, 40), // a day without a time means the time isn't set yet
       segment: SEGMENTS.includes(d.segment) ? d.segment : 'main-card',
       discipline: str(d.discipline, 40),
+      ruleset: str(d.ruleset, 40), // the kickboxing event, like "K1"
+      category: str(d.category, 40) || classParts(d.weightClass).group,
       weightClass: str(d.weightClass, 40),
       catchweightKg: num(d.catchweightKg),
       rounds: Math.min(12, Math.max(1, int(d.rounds) || 3)),
       roundMinutes: num(d.roundMinutes) || 3,
       titleFight: bool(d.titleFight),
+      refereeId,
+      refereeName: refereeId ? str(d.refereeName, 60) : '',
       red,
       blue,
-      fighterIds: [red.fighterId, blue.fighterId].filter(Boolean),
-      result: cleanResult(d.result)
+      fighterIds: [red.fighterId, blue.fighterId].filter(Boolean)
     };
+  }
+  // What a registration's bout fields should be now, or null when they are right already.
+  // "matched" means approved with a bout; a fighter can have several in one event.
+  function matchPatch(r, bouts) {
+    if (!['approved', 'matched'].includes(r.status)) return null;
+    const own = bouts.filter((b) => b.fighterIds.includes(r.fighterId));
+    const boutId = own.some((b) => b.id === r.boutId) ? r.boutId : own.length ? own[0].id : '';
+    const status = boutId ? 'matched' : 'approved';
+    return status === r.status && boutId === (r.boutId || '') ? null : { status, boutId, updatedAt: now() };
   }
   function cleanVideo(d) {
     d = d || {};
@@ -314,6 +384,7 @@
       eventId: str(d.eventId, 80),
       fighterId: str(d.fighterId, 80),
       discipline: str(d.discipline, 40),
+      ruleset: str(d.ruleset, 40), // the kickboxing event, like "K1"
       weightClass: str(d.weightClass, 40),
       weightKg: num(d.weightKg),
       level: ['amateur', 'semi-pro', 'pro'].includes(d.level) ? d.level : 'amateur',
@@ -425,10 +496,83 @@
     if (delivery === 'courier') requireText(o.address, 'Delivery address');
     return o;
   }
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
   const bySort = (a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name));
 
   function requireText(v, what) {
     if (!v) throw new StoreError('invalid', what + ' is required.');
+  }
+
+  /* =======================================================================
+     Bout lists: the same rules in both stores. Each store supplies
+       getBoutList(eventId)          { hidden, bouts }, bouts in running order
+       _editBouts(eventId, change)   loads the event's bouts, lets change(bouts, list) alter them, saves and returns them
+       _matchRegistrations(...)      marks fighters' registrations as having a bout or not
+       _unlinkVideos(boutId)
+     ======================================================================= */
+  class BoutStore {
+    // What visitors see: nothing while the list is hidden, for admins too
+    async listBouts(eventId) {
+      const list = await this.getBoutList(eventId);
+      return list.hidden ? [] : list.bouts;
+    }
+    async setBoutsHidden(eventId, hidden) {
+      await this._editBouts(eventId, (bouts, list) => { list.hidden = !!hidden; });
+    }
+    async saveBout(id, d) {
+      const data = cleanBout(d);
+      if (!data.eventId) throw new StoreError('invalid', 'Choose an event.');
+      if (data.fighterIds.length === 2 && data.fighterIds[0] === data.fighterIds[1]) {
+        throw new StoreError('invalid', 'Choose two different fighters.');
+      }
+      const boutId = id || newId();
+      let before = [];
+      const bouts = await this._editBouts(data.eventId, (all) => {
+        const prev = all.find((b) => b.id === boutId);
+        if (id && !prev) throw new StoreError('not-found');
+        const order = data.order || Math.max(0, ...all.map((b) => b.order || 0)) + 1;
+        const taken = all.find((b) => b.id !== boutId && b.order === order);
+        if (taken) throw new StoreError('invalid', 'Bout ' + order + ' is already ' + boutNames(taken) + '. Choose another number.');
+        // A result belongs to these two fighters in these corners. Change one, and the bout has no result yet.
+        const same = prev && prev.red.fighterId === data.red.fighterId && prev.blue.fighterId === data.blue.fighterId;
+        const b = Object.assign({ id: boutId }, data, { order, result: same ? prev.result || null : null, createdAt: (prev && prev.createdAt) || now(), updatedAt: now() });
+        before = prev ? prev.fighterIds : [];
+        if (prev) all[all.indexOf(prev)] = b;
+        else all.push(b);
+      });
+      await this._matchRegistrations(data.eventId, bouts, before.concat(data.fighterIds));
+      return boutId;
+    }
+    async saveResult(eventId, id, result) {
+      await this._editBouts(eventId, (all) => {
+        const b = all.find((x) => x.id === id);
+        if (!b) throw new StoreError('not-found');
+        Object.assign(b, { result: cleanResult(result), updatedAt: now() });
+      });
+    }
+    // step -1 moves a bout one place earlier, 1 one place later. The number and time stay with the place, so the
+    // two bouts swap them.
+    async moveBout(eventId, id, step) {
+      await this._editBouts(eventId, (all) => {
+        const i = all.findIndex((b) => b.id === id);
+        const j = i + step;
+        if (i < 0 || j < 0 || j >= all.length) return;
+        // two bouts saved with one number (older previews): number the whole list again
+        const clean = new Set(all.map((b) => b.order)).size === all.length;
+        const places = all.map((b, k) => ({ order: clean ? b.order : k + 1, startsAt: b.startsAt || '' }));
+        [all[i], all[j]] = [all[j], all[i]];
+        all.forEach((b, k) => Object.assign(b, places[k]));
+      });
+    }
+    async deleteBout(eventId, id) {
+      let fighterIds = [];
+      const bouts = await this._editBouts(eventId, (all) => {
+        const i = all.findIndex((b) => b.id === id);
+        fighterIds = i < 0 ? [] : all.splice(i, 1)[0].fighterIds;
+      });
+      await this._matchRegistrations(eventId, bouts, fighterIds);
+      await this._unlinkVideos(id);
+    }
   }
 
   /* =======================================================================
@@ -441,7 +585,7 @@
   const K_OLD_TICKETS = 'icf.preview.removedTickets.v1';
   const TICKETS_CLEARED_AT = 1798301545726; // 26 Dec 2026, see _removeOldTickets
   const ACCOUNTS_CLEARED_AT = 1798299415746; // 26 Dec 2026, see _removeOldAccounts
-  const COLLECTIONS = ['users', 'clubs', 'clubPrivate', 'fighters', 'fighterPrivate', 'events', 'bouts', 'registrations', 'tickets', 'messages', 'media', 'videos', 'products', 'orders'];
+  const COLLECTIONS = ['users', 'clubs', 'clubPrivate', 'fighters', 'fighterPrivate', 'events', 'bouts', 'registrations', 'tickets', 'messages', 'media', 'videos', 'products', 'orders', 'referees', 'boutLists', 'counters'];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const memory = {};
@@ -472,8 +616,9 @@
     }
   }
 
-  class DemoStore {
+  class DemoStore extends BoutStore {
     constructor() {
+      super();
       this.mode = 'demo';
       this.session = null;
       this._subs = new Set();
@@ -487,8 +632,8 @@
         this._removeOldAccounts();
         this._restoreTwoFighters();
         this._removeOldTickets();
-        if (this._addSiteContent()) {
-          try { this._write(); } catch (e) { /* storage full: the videos just aren't kept */ }
+        if ([this._addSiteContent(), this._addBoutDetails(), this._addEntryNumbers()].some(Boolean)) {
+          try { this._write(); } catch (e) { /* storage full: these additions just aren't kept */ }
         }
       }
       this._resolveSession(false);
@@ -680,6 +825,13 @@
         this.db.seeded = Array.from(seeded);
         changed = true;
       }
+      // Two days: a preview that has it without a last day gets that once.
+      if (champ && !seeded.has('event:' + champ.id + ':ends')) {
+        seeded.add('event:' + champ.id + ':ends');
+        if (saved && !saved.endsOn) saved.endsOn = champ.endsOn;
+        this.db.seeded = Array.from(seeded);
+        changed = true;
+      }
       if (champ && !seeded.has('event:' + champ.id + ':free')) {
         seeded.add('event:' + champ.id + ':free');
         if (saved) saved.tiers = cleanEvent(champ).tiers;
@@ -697,6 +849,49 @@
       this.db.seeded = Array.from(seeded);
       return true;
     }
+    // A preview from before the bout list had times gets them once: the sample bouts take the sample data's running order,
+    // times and referees (only where every bout of that event is still an untouched sample), and the sample events
+    // take entry letters of their own, so real entries start at the first real number.
+    _addBoutDetails() {
+      const seeded = new Set(this.db.seeded || []);
+      if (seeded.has('bout-list') || !ICF.buildDemoData) return false;
+      const db = this.db;
+      const demo = ICF.buildDemoData().db;
+      Object.keys(demo.events).forEach((id) => {
+        const ev = db.events[id];
+        const from = demo.events[id];
+        if (!ev) return;
+        if (!ev.entryLetters) Object.assign(ev, { entryLetters: from.entryLetters, entryFirst: from.entryFirst });
+        const ids = Object.keys(db.bouts).filter((b) => db.bouts[b].eventId === id);
+        const later = Date.parse(ev.startsAt) - Date.parse(from.startsAt);
+        if (!Number.isFinite(later) || !ids.every((b) => db.bouts[b].sample && demo.bouts[b])) return;
+        ids.forEach((b) => {
+          db.bouts[b] = Object.assign({}, demo.bouts[b], { startsAt: new Date(Date.parse(demo.bouts[b].startsAt) + later).toISOString() });
+        });
+      });
+      Object.keys(demo.referees).forEach((id) => {
+        if (Object.values(db.bouts).some((b) => b.refereeId === id)) db.referees[id] = db.referees[id] || demo.referees[id];
+      });
+      seeded.add('bout-list');
+      db.seeded = Array.from(seeded);
+      return true;
+    }
+    // Fighters approved before entry numbers existed get theirs, in the order they registered.
+    _addEntryNumbers() {
+      const rows = Object.values(this.db.registrations).filter((r) => ['approved', 'matched'].includes(r.status) && !r.entryNo);
+      rows.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((r) => this._giveEntryNo(r));
+      return rows.length > 0;
+    }
+    _giveEntryNo(r) {
+      if (r.entryNo) return;
+      const { letters, first } = entrySeries(this.db.events[r.eventId]);
+      // The count carries on, so a deleted entry's number isn't given again. Once every entry with these letters is
+      // deleted (after trying things out), it starts from the first number again.
+      const used = Object.values(this.db.registrations).some((x) => x.entryNo && x.entryNo.slice(0, -6) === letters);
+      const n = nextEntry(first, used ? (this.db.counters[letters] || {}).last : 0);
+      this.db.counters[letters] = { last: n };
+      r.entryNo = entryNo(letters, n);
+    }
     async _reset() {
       const db = { v: 1, settings: null };
       COLLECTIONS.forEach((c) => (db[c] = {}));
@@ -711,6 +906,8 @@
       this.db = db;
       this.auth = auth;
       this._addSiteContent();
+      this._addBoutDetails();
+      this._addEntryNumbers();
       this._write();
     }
     async resetDemo() {
@@ -840,16 +1037,21 @@
       const all = opts && opts.scope === 'all';
       if (all) this._admin();
       return Object.keys(this.db.events)
-        .map((id) => withId(id, this.db.events[id]))
+        .map((id) => this._event(id))
         .filter((e) => all || e.published)
         .sort(byStart);
+    }
+    // boutsOn: visitors have a bout list to look at (the live site saves this with the event)
+    _event(id) {
+      const boutsOn = !(this.db.boutLists[id] || {}).hidden && Object.values(this.db.bouts).some((b) => b.eventId === id);
+      return Object.assign(withId(id, this.db.events[id]), { boutsOn });
     }
     async getEvent(id) {
       await wait(30);
       const e = id && this.db.events[id];
       if (!e) return null;
       if (!e.published && !(this.session && this.session.isAdmin)) return null;
-      return withId(id, e);
+      return this._event(id);
     }
     async saveEvent(id, d) {
       this._admin();
@@ -874,6 +1076,7 @@
       const ev = this.db.events[id];
       if (ev && ev.posterId) delete this.db.media[ev.posterId];
       delete this.db.events[id];
+      delete this.db.boutLists[id];
       Object.keys(this.db.bouts).forEach((b) => {
         if (this.db.bouts[b].eventId === id) delete this.db.bouts[b];
       });
@@ -884,9 +1087,13 @@
       this._write();
     }
 
-    /* ----- bouts (fight card) ----- */
-    async listBouts(eventId) {
+    /* ----- bouts (see BoutStore) ----- */
+    async getBoutList(eventId) {
       await wait(30);
+      const hidden = !!(this.db.boutLists[eventId] || {}).hidden;
+      return { hidden, bouts: hidden && !(this.session && this.session.isAdmin) ? [] : this._boutsOf(eventId) };
+    }
+    _boutsOf(eventId) {
       return Object.keys(this.db.bouts)
         .map((id) => withId(id, this.db.bouts[id]))
         .filter((b) => b.eventId === eventId)
@@ -896,43 +1103,61 @@
       await wait(30);
       return Object.keys(this.db.bouts)
         .map((id) => withId(id, this.db.bouts[id]))
-        .filter((b) => (b.fighterIds || []).includes(fighterId));
+        .filter((b) => (b.fighterIds || []).includes(fighterId) && !(this.db.boutLists[b.eventId] || {}).hidden);
     }
-    async saveBout(id, d) {
+    async _editBouts(eventId, change) {
       this._admin();
-      const data = cleanBout(d);
-      if (!data.eventId) throw new StoreError('invalid', 'Choose an event.');
-      if (data.fighterIds.length === 2 && data.fighterIds[0] === data.fighterIds[1]) {
-        throw new StoreError('invalid', 'Choose two different fighters.');
-      }
-      const prev = id && this.db.bouts[id];
+      const bouts = this._boutsOf(eventId);
+      const list = { hidden: !!(this.db.boutLists[eventId] || {}).hidden };
+      change(bouts, list);
+      bouts.sort(byOrder);
+      this._boutsOf(eventId).forEach((b) => delete this.db.bouts[b.id]);
+      bouts.forEach((b) => {
+        const row = Object.assign({}, b);
+        delete row.id;
+        this.db.bouts[b.id] = row;
+      });
+      this.db.boutLists[eventId] = list;
+      this._write();
+      return bouts;
+    }
+    async _matchRegistrations(eventId, bouts, fighterIds) {
+      unique(fighterIds).forEach((fid) => {
+        const r = this.db.registrations[eventId + '_' + fid];
+        if (r) Object.assign(r, matchPatch(r, bouts));
+      });
+      this._write();
+    }
+    async _unlinkVideos(boutId) {
+      Object.values(this.db.videos).forEach((v) => {
+        if (v.boutId === boutId) Object.assign(v, { boutId: '', updatedAt: now() });
+      });
+      this._write();
+    }
+
+    /* ----- referees (admins only) ----- */
+    async listReferees() {
+      this._admin();
+      await wait(30);
+      return Object.keys(this.db.referees).map((id) => withId(id, this.db.referees[id])).sort(byName);
+    }
+    async saveReferee(id, d) {
+      this._admin();
+      const data = cleanReferee(d);
+      requireText(data.name, 'Name');
+      const prev = id && this.db.referees[id];
       id = id || newId();
-      this.db.bouts[id] = Object.assign(data, { createdAt: (prev && prev.createdAt) || now(), updatedAt: now() });
-      this._syncRegistrations(id, prev ? prev.fighterIds : [], data);
+      this.db.referees[id] = Object.assign(data, { createdAt: (prev && prev.createdAt) || now(), updatedAt: now() });
+      // The name is copied onto the bouts, where visitors can read it: keep the copies the same
+      Object.values(this.db.bouts).forEach((b) => {
+        if (b.refereeId === id) b.refereeName = data.name;
+      });
       this._write();
       return id;
     }
-    _syncRegistrations(boutId, oldIds, bout) {
-      const regs = this.db.registrations;
-      (oldIds || []).filter((f) => !bout.fighterIds.includes(f)).forEach((fid) => {
-        const r = regs[bout.eventId + '_' + fid];
-        if (r && r.boutId === boutId) Object.assign(r, { status: 'approved', boutId: '', updatedAt: now() });
-      });
-      bout.fighterIds.forEach((fid) => {
-        const r = regs[bout.eventId + '_' + fid];
-        if (r && r.status !== 'withdrawn') Object.assign(r, { status: 'matched', boutId, updatedAt: now() });
-      });
-    }
-    async deleteBout(id) {
+    async deleteReferee(id) {
       this._admin();
-      const b = this.db.bouts[id];
-      if (b) {
-        this._syncRegistrations(id, b.fighterIds, Object.assign({}, b, { fighterIds: [] }));
-        delete this.db.bouts[id];
-      }
-      Object.values(this.db.videos).forEach((v) => {
-        if (v.boutId === id) Object.assign(v, { boutId: '', updatedAt: now() });
-      });
+      delete this.db.referees[id];
       this._write();
     }
 
@@ -1156,6 +1381,7 @@
         status: 'pending',
         adminNote: '',
         boutId: '',
+        entryNo: (prev && prev.entryNo) || '', // withdrew and came back: the same number
         createdAt: prev ? prev.createdAt : now(),
         updatedAt: now()
       });
@@ -1176,14 +1402,17 @@
       delete this.db.registrations[id];
       this._write();
     }
+    // Approving also gives the fighter an entry number. Returns what changed.
     async updateRegistration(id, patch) {
       this._admin();
       const r = this.db.registrations[id];
       if (!r) throw new StoreError('not-found');
       if (patch.status && REG_STATUSES.includes(patch.status)) r.status = patch.status;
       if ('adminNote' in patch) r.adminNote = str(patch.adminNote, 300);
+      if (r.status === 'approved') this._giveEntryNo(r);
       r.updatedAt = now();
       this._write();
+      return { status: r.status, adminNote: r.adminNote, entryNo: r.entryNo || '', updatedAt: r.updatedAt };
     }
 
     /* ----- ticket bookings ----- */
@@ -1329,8 +1558,9 @@
     return new StoreError(code, (e && e.message) || code);
   }
 
-  class LiveStore {
+  class LiveStore extends BoutStore {
     constructor(cfg) {
+      super();
       this.mode = 'live';
       this.cfg = cfg;
       this.session = null;
@@ -1558,7 +1788,7 @@
       requireText(data.title, 'Event name');
       const prev = id ? await this._get('events', id) : null;
       id = id || this.F.doc(this.F.collection(this.db, 'events')).id;
-      await this._set(['events', id], Object.assign(data, { createdAt: (prev && prev.createdAt) || now(), updatedAt: now() }));
+      await this._set(['events', id], Object.assign(data, { boutsOn: !!(prev && prev.boutsOn), createdAt: (prev && prev.createdAt) || now(), updatedAt: now() }));
       return id;
     }
     // Adds the events from js/content.js that the database doesn't have yet. only: their ids, to limit it.
@@ -1577,8 +1807,7 @@
     async deleteEvent(id) {
       this._admin();
       const ev = await this._get('events', id);
-      const bouts = await this._query('bouts', this._where('eventId', '==', id));
-      for (const b of bouts) await this._delete(['bouts', b.id]);
+      await this._delete(['bouts', id]);
       // its videos leave the site with it (they stay on YouTube): kept and unlinked, a hidden event's promo would go public
       const videos = await this._query('videos', this._where('eventId', '==', id));
       for (const v of videos) await this._delete(['videos', v.id]);
@@ -1586,47 +1815,88 @@
       await this._delete(['events', id]);
     }
 
-    /* ----- bouts ----- */
-    async listBouts(eventId) {
-      return (await this._query('bouts', this._where('eventId', '==', eventId))).sort(byOrder);
+    /* ----- bouts (see BoutStore) -----
+       bouts/<event id> holds that event's whole bout list, so opening it costs one database read however many bouts
+       there are. With one record per bout, a busy championship day would use up Firebase's free daily reads. */
+    async getBoutList(eventId) {
+      const d = eventId ? await this._get('bouts', eventId) : null; // a hidden list reads as nothing for visitors
+      return { hidden: !!(d && d.hidden), bouts: d ? d.list.slice().sort(byOrder) : [] };
     }
     async listFighterBouts(fighterId) {
-      return this._query('bouts', this._where('fighterIds', 'array-contains', fighterId));
+      const lists = await this._query('bouts', this._where('fighterIds', 'array-contains', fighterId), this._where('hidden', '==', false));
+      return lists.flatMap((l) => l.list).filter((b) => b.fighterIds.includes(fighterId));
     }
-    async saveBout(id, d) {
+    // A transaction: two officials saving results at the same moment don't overwrite each other
+    async _editBouts(eventId, change) {
       this._admin();
-      const data = cleanBout(d);
-      if (!data.eventId) throw new StoreError('invalid', 'Choose an event.');
-      if (data.fighterIds.length === 2 && data.fighterIds[0] === data.fighterIds[1]) {
-        throw new StoreError('invalid', 'Choose two different fighters.');
+      const ref = this._doc('bouts', eventId);
+      try {
+        return await this.F.runTransaction(this.db, async (tx) => {
+          const snap = await tx.get(ref);
+          const old = snap.exists() ? snap.data() : { list: [], hidden: false, on: false };
+          const bouts = old.list.slice().sort(byOrder);
+          const list = { hidden: !!old.hidden };
+          change(bouts, list);
+          bouts.sort(byOrder);
+          const on = !list.hidden && bouts.length > 0;
+          tx.set(ref, {
+            list: bouts,
+            hidden: list.hidden,
+            on,
+            fighterIds: unique(bouts.flatMap((b) => b.fighterIds)),
+            refereeIds: unique(bouts.map((b) => b.refereeId)),
+            updatedAt: now()
+          });
+          // The event says whether there is a bout list to show, so other pages needn't load it to find out
+          if (on !== !!old.on) tx.update(this._doc('events', eventId), { boutsOn: on });
+          return bouts;
+        });
+      } catch (e) {
+        throw toStoreError(e);
       }
-      const prev = id ? await this._get('bouts', id) : null;
-      id = id || this.F.doc(this.F.collection(this.db, 'bouts')).id;
-      await this._set(['bouts', id], Object.assign(data, { createdAt: (prev && prev.createdAt) || now(), updatedAt: now() }));
-      await this._syncRegistrations(id, prev ? prev.fighterIds : [], data);
+    }
+    async _matchRegistrations(eventId, bouts, fighterIds) {
+      await Promise.all(unique(fighterIds).map(async (fid) => {
+        try {
+          const r = await this._get('registrations', eventId + '_' + fid);
+          const patch = r && matchPatch(r, bouts);
+          if (patch) await this._update(['registrations', r.id], patch);
+        } catch (e) {
+          console.warn('Registration not updated', e);
+        }
+      }));
+    }
+    async _unlinkVideos(boutId) {
+      const videos = await this._query('videos', this._where('boutId', '==', boutId));
+      for (const v of videos) await this._update(['videos', v.id], { boutId: '', updatedAt: now() });
+    }
+
+    /* ----- referees (admins only) ----- */
+    async listReferees() {
+      this._admin();
+      return (await this._query('referees')).sort(byName);
+    }
+    async saveReferee(id, d) {
+      this._admin();
+      const data = cleanReferee(d);
+      requireText(data.name, 'Name');
+      const prev = id ? await this._get('referees', id) : null;
+      id = id || newId();
+      await this._set(['referees', id], Object.assign(data, { createdAt: (prev && prev.createdAt) || now(), updatedAt: now() }));
+      // The name is copied onto the bouts, where visitors can read it: keep the copies the same
+      if (prev && prev.name !== data.name) {
+        const lists = await this._query('bouts', this._where('refereeIds', 'array-contains', id));
+        for (const l of lists) {
+          await this._editBouts(l.id, (bouts) => bouts.forEach((b) => {
+            if (b.refereeId === id) b.refereeName = data.name;
+          }));
+        }
+      }
       return id;
     }
-    async _syncRegistrations(boutId, oldIds, bout) {
-      const tasks = [];
-      (oldIds || []).filter((f) => !bout.fighterIds.includes(f)).forEach((fid) => {
-        tasks.push(this._get('registrations', bout.eventId + '_' + fid).then((r) => {
-          if (r && r.boutId === boutId) return this._update(['registrations', r.id], { status: 'approved', boutId: '', updatedAt: now() });
-        }));
-      });
-      bout.fighterIds.forEach((fid) => {
-        tasks.push(this._get('registrations', bout.eventId + '_' + fid).then((r) => {
-          if (r && r.status !== 'withdrawn') return this._update(['registrations', r.id], { status: 'matched', boutId, updatedAt: now() });
-        }));
-      });
-      await Promise.all(tasks.map((t) => t.catch((e) => console.warn('Registration not updated', e))));
-    }
-    async deleteBout(id) {
+    async deleteReferee(id) {
       this._admin();
-      const b = await this._get('bouts', id);
-      if (b) await this._syncRegistrations(id, b.fighterIds, Object.assign({}, b, { fighterIds: [] }));
-      await this._delete(['bouts', id]);
-      const videos = await this._query('videos', this._where('boutId', '==', id));
-      for (const v of videos) await this._update(['videos', v.id], { boutId: '', updatedAt: now() });
+      await this._delete(['referees', id]);
     }
 
     /* ----- videos (YouTube links) ----- */
@@ -1856,6 +2126,7 @@
         status: 'pending',
         adminNote: '',
         boutId: '',
+        entryNo: (prev && prev.entryNo) || '', // withdrew and came back: the same number
         createdAt: prev ? prev.createdAt : now(),
         updatedAt: now()
       }));
@@ -1870,12 +2141,48 @@
       this._admin();
       await this._delete(['registrations', id]);
     }
+    // Approving also gives the fighter an entry number. Returns what changed.
     async updateRegistration(id, patch) {
       this._admin();
       const out = { updatedAt: now() };
       if (patch.status && REG_STATUSES.includes(patch.status)) out.status = patch.status;
       if ('adminNote' in patch) out.adminNote = str(patch.adminNote, 300);
+      if (out.status === 'approved') return this._approve(id, out);
       await this._update(['registrations', id], out);
+      return out;
+    }
+    async _approve(id, out) {
+      const reg = await this._get('registrations', id);
+      if (!reg) throw new StoreError('not-found');
+      const { letters, first } = entrySeries(await this._get('events', reg.eventId));
+      const [before, used] = await Promise.all([
+        this._get('counters', letters),
+        this._query('registrations', this._where('entryNo', '>=', entryNo(letters, 0)), this._where('entryNo', '<=', entryNo(letters, 999999)), this.F.limit(1))
+      ]);
+      const seen = (before && before.last) || 0;
+      const regRef = this._doc('registrations', id);
+      const countRef = this._doc('counters', letters);
+      try {
+        // A transaction, so two admins approving at the same moment can't give out one number twice
+        return await this.F.runTransaction(this.db, async (tx) => {
+          const [r, c] = [await tx.get(regRef), await tx.get(countRef)];
+          if (!r.exists()) throw new StoreError('not-found');
+          let no = r.data().entryNo || '';
+          if (!no) {
+            const last = (c.exists() && c.data().last) || 0;
+            // The count carries on, so a deleted entry's number isn't given again. Once every entry with these letters
+            // is deleted (after trying things out), it starts from the first number again.
+            const n = nextEntry(first, used.length || last !== seen ? last : 0);
+            no = entryNo(letters, n);
+            tx.set(countRef, { last: n });
+          }
+          const done = Object.assign({}, out, { entryNo: no });
+          tx.update(regRef, done);
+          return done;
+        });
+      } catch (e) {
+        throw toStoreError(e);
+      }
     }
 
     /* ----- ticket bookings ----- */
@@ -2005,7 +2312,7 @@
   ICF.VIDEO_KINDS = VIDEO_KINDS;
   ICF.ORDER_STATUSES = ORDER_STATUSES;
   ICF.MAX_ORDER_QTY = MAX_ORDER_QTY;
-  ICF.util = { fullName, recordText, tierList, normCode, slug, igHandle, lower, youtubeId, missingSiteVideos, missingSiteEvents };
+  ICF.util = { fullName, recordText, tierList, normCode, slug, igHandle, lower, youtubeId, missingSiteVideos, missingSiteEvents, classParts, weights, boutNames, entrySeries };
   ICF.createStore = function () {
     const fb = CFG.firebase;
     return fb && fb.apiKey && fb.projectId ? new LiveStore(CFG) : new DemoStore();

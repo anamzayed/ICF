@@ -37,7 +37,7 @@
       await Promise.all(['800 64px Saira', '600 36px Saira', '400 28px Saira'].map((f) => document.fonts.load(f)));
     } catch (e) { /* the fallback font is used */ }
     // A page opened from disk may not read its own images back from a canvas, so it goes without the logo.
-    const logo = /^https?:$/.test(location.protocol) ? await loadImage('assets/icon-192.png') : null;
+    const logo = /^https?:$/.test(location.protocol) ? await loadImage('assets/icffc-logo.png') : null;
     const facts = [
       ['Date', fmt.date(t.eventStartsAt)], ['Time', fmt.time(t.eventStartsAt) || 'To be announced'],
       ['Venue', t.venue || 'To be announced', true],
@@ -71,7 +71,7 @@
     ctx.textBaseline = 'top';
 
     let x = PAD;
-    if (logo) { ctx.drawImage(logo, PAD, PAD, 84, 84); x += 108; }
+    if (logo) { ctx.drawImage(logo, PAD, PAD + 13, 380, 57); x += 408; }
     ctx.fillStyle = '#c3cce6';
     font(600, 32);
     ctx.fillText('International Combat Federation', x, PAD + 24);

@@ -81,17 +81,15 @@
     play: '<path d="M8 5.5v13l10.5-6.5z"/>',
     video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/>',
     box: '<path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9"/>',
-    bag: '<path d="M5 8h14l-1.2 12.5H6.2z"/><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/>'
+    bag: '<path d="M5 8h14l-1.2 12.5H6.2z"/><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/>',
+    list: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.5M4 12h.5M4 18h.5"/>',
+    whistle: '<circle cx="8.5" cy="14.5" r="5.5"/><path d="M8.5 9H21v4.5h-7.1"/><path d="M12.5 5.5V3M8.5 5.8L7 3.8M16.5 5.8l1.5-2"/>'
   };
   function icon(name, cls) {
     return raw('<svg class="icon' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || '') + '</svg>');
   }
 
-  const MARK = '<svg class="mark" viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
-    '<polygon points="38.6,8.3 81.4,8.3 111.7,38.6 111.7,81.4 81.4,111.7 38.6,111.7 8.3,81.4 8.3,38.6" fill="#0b1124"/>' +
-    '<polyline points="56,8.3 38.6,8.3 8.3,38.6 8.3,81.4 38.6,111.7 56,111.7" fill="none" stroke="#e5182c" stroke-width="7"/>' +
-    '<polyline points="64,8.3 81.4,8.3 111.7,38.6 111.7,81.4 81.4,111.7 64,111.7" fill="none" stroke="#2563ff" stroke-width="7"/>' +
-    '<g fill="#eef2ff"><rect x="29" y="43" width="8" height="34"/><path d="M46 43H66V51H50V69H66V77H46L42 73V47Z"/><path d="M71 43H91V51H79V56.5H88V63.5H79V77H71Z"/></g></svg>';
+  const MARK = '<img class="mark" src="assets/icffc-logo.png" alt="ICFFC.COM" width="900" height="136">';
   const mark = () => raw(MARK);
 
   const SILHOUETTE = '<svg class="photo__shape" viewBox="0 0 100 125" aria-hidden="true" preserveAspectRatio="xMidYMax meet"><circle cx="50" cy="45" r="19"/><path d="M6 125c2-25 19-42 44-42s42 17 44 42z"/></svg>';
@@ -104,6 +102,7 @@
   const F_DAY = new Intl.DateTimeFormat('en-IN', { day: 'numeric', timeZone: TZ });
   const F_MON = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: TZ });
   const F_YEAR = new Intl.DateTimeFormat('en-IN', { year: 'numeric', timeZone: TZ });
+  const F_WDAY = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ });
   const F_STAMP = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: TZ });
   const F_MONEY = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
   const toDate = (v) => {
@@ -115,6 +114,7 @@
     date: (v) => (toDate(v) ? F_DATE.format(toDate(v)) : 'Date to be announced'),
     dateLong: (v) => (toDate(v) ? F_DATE_LONG.format(toDate(v)) : 'Date to be announced'),
     plain: (v) => (toDate(v) ? F_PLAIN.format(toDate(v)) : ''),
+    wday: (v) => (toDate(v) ? F_WDAY.format(toDate(v)) : ''),
     // an event saved with only a date has no start time yet
     time: (v) => (toDate(v) && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? F_TIME.format(toDate(v)) : ''),
     dateTime: (v) => [fmt.date(v), fmt.time(v)].filter(Boolean).join(', '),
@@ -186,6 +186,20 @@
     const c = classes().find((x) => x.id === id);
     return c ? c.limitKg : null;
   }
+  // A fighter's weight class: the one picked in the profile, else the one the weight falls in
+  const classOfFighter = (f) => classes().find((c) => c.id === f.weightCategory) || classFor(f.weightKg);
+  const fighterClass = (f) => (classOfFighter(f) || {}).name || '';
+  // Each fighter's entry numbers from approved registrations, newest first: { fighterId: ['ICFNAC000501'] }
+  function entryNumbers(regs) {
+    const out = {};
+    regs.filter((r) => r.entryNo && ['approved', 'matched'].includes(r.status))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .forEach((r) => (out[r.fighterId] = out[r.fighterId] || []).push(r.entryNo));
+    return out;
+  }
+  const entryCell = (list) => (list ? list.map((n) => html`<strong class="num cell-code">${n}</strong>`) : html`<span class="muted">\u2014</span>`);
+  // The weight classes these fighters are in, lightest first, to choose from in a filter
+  const fighterClasses = (list) => classes().map((c) => c.name).filter((n) => list.some((f) => fighterClass(f) === n));
 
   /* ---------- feedback: toasts, errors, busy buttons ---------- */
   function toast(message, type) {
@@ -200,6 +214,7 @@
     const t = document.createElement('div');
     t.className = 'toast toast--' + (type || 'ok');
     t.innerHTML = String(html`${icon(type === 'error' ? 'alert' : 'check')}<span>${message}</span>`);
+    if (box.children.length > 2) box.firstElementChild.remove(); // several quick saves don't cover the page
     box.appendChild(t);
     setTimeout(() => {
       t.classList.add('is-leaving');
@@ -503,7 +518,7 @@
     if (s) return html`<span class="${cls}"><img src="${s}" alt="" loading="lazy" decoding="async"></span>`;
     return html`<span class="${cls} photo--empty">${raw(SILHOUETTE)}<span class="photo__initials">${initials(name)}</span></span>`;
   }
-  // A product's photo, or the ICF mark when it has none
+  // A product's photo, or the ICFFC.COM logo when it has none
   function productImage(p) {
     const s = safeSrc(p && p.thumb);
     return s
@@ -539,57 +554,78 @@
     if (r.winner === 'nc') return 'No contest';
     return [r.method, r.round ? 'R' + r.round : '', r.time].filter(Boolean).join(' ');
   }
-  function boutWeight(b) {
+  /* ---------- bout list ---------- */
+  // The age group of a championship bout ("Seniors"), or nothing for a fight night
+  const boutAgeGroup = (b) => b.category || ICF.util.classParts(b.weightClass).group;
+  // The weight category. short leaves out the age group, for rows that sit under an age group heading.
+  function boutWeight(b, short) {
     if (b.weightClass === 'catchweight') return 'Catchweight' + (b.catchweightKg ? ' ' + b.catchweightKg + ' kg' : '');
-    return className(b.weightClass);
+    return (short && ICF.util.classParts(b.weightClass).weight) || className(b.weightClass);
   }
+  // The discipline of a registration or bout, with its kickboxing event: "Kickboxing, K1"
+  const disciplineText = (x) => [x.discipline, x.ruleset].filter(Boolean).join(', ');
+  const boutTime = (b) => fmt.time(b.startsAt) || 'Time TBA';
+  // opts: day (also show the day), short (see boutWeight), actions (buttons for the row)
   function boutRow(b, opts) {
     opts = opts || {};
     const res = b.result;
-    const decided = res && (res.winner === 'red' || res.winner === 'blue');
+    const won = res && ['red', 'blue'].includes(res.winner) ? res.winner : '';
     const side = (c, s) => {
       c = c || {};
-      const state = decided ? (res.winner === s ? 'is-winner' : 'is-loser') : '';
-      return html`<div class="bout__side bout__side--${s} ${state}">
-        ${photo(c.thumb, c.name, s, 'bout__photo')}
-        <div class="bout__who">
-          ${c.nickname ? html`<span class="bout__nick">\u201c${c.nickname}\u201d</span>` : ''}
+      const meta = [c.club, c.record && c.record !== '0-0-0' ? c.record : ''].filter(Boolean).join(', ');
+      return html`<div class="bout__side bout__side--${s} ${won ? (won === s ? 'is-winner' : 'is-loser') : ''}">
+        <span class="sr-only">${s === 'red' ? 'Red' : 'Blue'} corner:</span>
+        <span class="bout__line">
           ${c.fighterId ? html`<a class="bout__name" href="fighter.html?id=${enc(c.fighterId)}">${c.name}</a>` : html`<span class="bout__name">${c.name || 'To be announced'}</span>`}
-          <span class="bout__meta">${c.record ? html`<span class="num">${c.record}</span>` : ''}${c.club ? html`<span>${c.club}</span>` : ''}</span>
-        </div>
-        ${decided && res.winner === s ? html`<span class="bout__win">Win</span>` : ''}
+          ${won === s ? html`<span class="bout__win">Winner</span>` : ''}
+        </span>
+        ${meta ? html`<span class="bout__meta">${meta}</span>` : ''}
       </div>`;
     };
-    return html`<article class="bout ${b.segment === 'main-event' ? 'bout--main' : ''}">
+    return html`<article class="bout ${b.segment === 'main-event' && !boutAgeGroup(b) ? 'bout--main' : ''}">
+      <p class="bout__slot">
+        <span class="bout__time">${boutTime(b)}</span>
+        ${opts.day && fmt.wday(b.startsAt) ? html`<span class="bout__day">${fmt.wday(b.startsAt)}</span>` : ''}
+        <span class="bout__no">Bout ${b.order}</span>
+      </p>
       ${side(b.red, 'red')}
-      <div class="bout__mid">
+      <span class="bout__vs" aria-hidden="true">vs</span>
+      ${side(b.blue, 'blue')}
+      <div class="bout__info">
+        ${res && resultText(res) ? html`<span class="bout__result">${resultText(res)}</span>` : ''}
+        <span class="bout__class">${boutWeight(b, opts.short)}</span>
+        <span>${disciplineText(b)}, ${b.rounds} \u00d7 ${b.roundMinutes} min</span>
+        ${b.refereeName ? html`<span>Referee: ${b.refereeName}</span>` : ''}
         ${b.titleFight ? html`<span class="tag tag--gold">${icon('belt')}Title fight</span>` : ''}
-        <span class="bout__vs" aria-hidden="true">vs</span>
-        <span class="bout__class">${boutWeight(b)}</span>
-        <span class="bout__rules">${b.discipline}, ${b.rounds} \u00d7 ${b.roundMinutes} min</span>
-        ${res ? html`<span class="bout__result">${resultText(res)}</span>` : ''}
         ${opts.actions ? opts.actions(b) : ''}
       </div>
-      ${side(b.blue, 'blue')}
-      ${b.sample && opts.showSample !== false ? html`<span class="bout__sample">${sampleTag()}</span>` : ''}
     </article>`;
   }
-  function fightCard(bouts, opts) {
-    const groups = (ICF.SEGMENTS || []).map((s) => [s, bouts.filter((b) => b.segment === s)]).filter((g) => g[1].length);
-    return html`${groups.map(([s, list]) => html`<section class="seg" aria-label="${label('segment', s)}">
-      <h3 class="seg__title">${label('segment', s)}</h3>
-      <div class="seg__list">${list.map((b) => boutRow(b, opts))}</div>
-    </section>`)}`;
+  // A whole event's bouts, under a heading for each age group (a championship) or part of the night (main card, prelims).
+  // Headings come in the order of their first bout.
+  function boutList(bouts, opts) {
+    const groups = [];
+    bouts.forEach((b) => {
+      const name = boutAgeGroup(b) || label('segment', b.segment);
+      let g = groups.find((x) => x.name === name);
+      if (!g) groups.push((g = { name, bouts: [] }));
+      g.bouts.push(b);
+    });
+    const titled = groups.length > 1 || bouts.some(boutAgeGroup);
+    const row = Object.assign({ short: true, day: new Set(bouts.map((b) => fmt.wday(b.startsAt)).filter(Boolean)).size > 1 }, opts);
+    return html`<div class="card-list">${groups.map((g) => html`<section class="seg" ${titled ? raw('aria-label="' + esc(g.name) + '"') : ''}>
+      ${titled ? html`<h3 class="seg__title">${g.name}${g.bouts.length > 1 ? html`<span class="seg__count">${g.bouts.length} bouts</span>` : ''}</h3>` : ''}
+      <div class="seg__list">${g.bouts.map((b) => boutRow(b, row))}</div>
+    </section>`)}</div>`;
   }
   function fighterCard(f) {
     const name = ICF.util.fullName(f);
-    const wc = classFor(f.weightKg);
     return html`<a class="fcard" href="fighter.html?id=${enc(f.id)}">
       <span class="fcard__photo">${photo(f.thumb, name, 'neutral')}${f.sample ? sampleTag() : ''}</span>
       <span class="fcard__body">
         ${f.nickname ? html`<span class="fcard__nick">\u201c${f.nickname}\u201d</span>` : ''}
         <span class="fcard__name">${name}</span>
-        <span class="fcard__line"><span class="fcard__record num">${ICF.util.recordText(f)}</span><span class="fcard__class">${wc ? wc.name : ''}</span></span>
+        <span class="fcard__line"><span class="fcard__record num">${ICF.util.recordText(f)}</span><span class="fcard__class">${fighterClass(f)}</span></span>
         <span class="fcard__club">${f.clubName || 'Independent'}${f.city ? ', ' + f.city : ''}</span>
       </span>
     </a>`;
@@ -609,6 +645,7 @@
     else {
       if (e.ticketsOpen) open.push(isFreeEntry(e) ? html`<span class="pill pill--red">Free entry</span>` : html`<span class="pill pill--red">Tickets on sale</span>`);
       if (e.registrationOpen) open.push(html`<span class="pill pill--blue">Registration open</span>`);
+      if (e.boutsOn) open.push(html`<span class="pill pill--approved">Bout list</span>`);
     }
     return html`<a class="ecard" href="event.html?id=${enc(e.id)}">
       <span class="ecard__cover">${eventCover(e)}${e.sample ? sampleTag() : ''}</span>
@@ -622,13 +659,23 @@
       </span>
     </a>`;
   }
-  function isPast(e) {
-    if (e.status === 'completed') return true;
+  const startedLongAgo = (e) => {
     const d = toDate(e.startsAt);
     return !!d && d.getTime() < Date.now() - 6 * 36e5;
+  };
+  // Over: at the end of its last day, India time. A fight night that starts late gets six hours, past midnight.
+  function isPast(e) {
+    if (e.status === 'completed') return true;
+    const lastDay = e.endsOn || toISTInput(e.startsAt).slice(0, 10);
+    return startedLongAgo(e) && Date.parse(lastDay + 'T23:59:59+05:30') < Date.now();
+  }
+  // From the start (the whole day, while the start time isn't set) until it is over
+  function isOn(e) {
+    const start = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(e.startsAt || '') ? e.startsAt + 'T00:00:00+05:30' : e.startsAt);
+    return e.status === 'upcoming' && start <= Date.now() && !isPast(e);
   }
   function registrationOpenNow(e) {
-    if (!e || !e.registrationOpen || e.status !== 'upcoming' || isPast(e)) return false;
+    if (!e || !e.registrationOpen || e.status !== 'upcoming' || startedLongAgo(e)) return false;
     return !e.registrationDeadline || e.registrationDeadline >= todayIST();
   }
   function ticketsOpenNow(e) {
@@ -714,7 +761,7 @@
       const ms = target.getTime() - Date.now();
       if (ms <= 0) {
         clearInterval(timer);
-        el.innerHTML = String(html`<p class="countdown__live">${icon('bolt')}Fight night is on</p>`);
+        el.innerHTML = String(html`<p class="countdown__live">${icon('bolt')}On now</p>`);
         return;
       }
       const v = { days: Math.floor(ms / 864e5), hours: Math.floor(ms / 36e5) % 24, min: Math.floor(ms / 6e4) % 60, sec: Math.floor(ms / 1e3) % 60 };
@@ -768,7 +815,6 @@
       <div class="site-header__bar container">
         <a class="brand" href="index.html">
           ${mark()}
-          <span class="brand__text"><span class="brand__short">ICF</span><span class="brand__long">International Combat Federation</span></span>
         </a>
         <nav class="site-nav" id="site-nav" aria-label="Main">
           <ul class="site-nav__list">
@@ -883,7 +929,7 @@
     el.innerHTML = String(html`<div class="site-footer__glow" aria-hidden="true"></div>
       <div class="container site-footer__grid">
         <div class="site-footer__brand">
-          <a class="brand brand--footer" href="index.html">${mark()}<span class="brand__text"><span class="brand__short">ICF</span><span class="brand__long">International Combat Federation</span></span></a>
+          <a class="brand brand--footer" href="index.html">${mark()}</a>
           <p class="site-footer__line">Combat sports promotion based in Kozhikode, Kerala.</p>
         </div>
         <div class="site-footer__col">
@@ -977,13 +1023,13 @@
   ICF.ui = {
     html, raw, esc, $, $$, param, enc, safeSrc, icon, mark,
     fmt, toISTInput, fromISTInput, todayIST, ageFrom, initials, label, LABELS,
-    classes, disciplines, classFor, className, classLimit,
+    classes, disciplines, classFor, className, classLimit, classOfFighter, fighterClass, fighterClasses, entryNumbers, entryCell,
     toast, errorText, setBusy, dialog, confirmBox,
     field, fields, readForm, validate, showFieldError, bindImagePickers, pickedImage, compressImage,
     photo, productImage, sampleTag, pill, empty, skeleton, table,
-    resultText, boutWeight, boutRow, fightCard, fighterCard, eventCard, eventCover,
+    resultText, boutAgeGroup, boutWeight, disciplineText, boutTime, boutRow, boutList, fighterCard, eventCard, eventCover,
     videoCover, videoCard, playVideo, bindVideos,
-    isPast, registrationOpenNow, ticketsOpenNow, isFreeEntry, countdown, qrSVG,
+    isPast, isOn, registrationOpenNow, ticketsOpenNow, isFreeEntry, countdown, qrSVG,
     injectFilters, renderHeader, renderAuth, renderFooter, renderBanners, fatal, setTitle, requireLogin, tabStrip
   };
 })();

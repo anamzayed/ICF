@@ -87,15 +87,27 @@ service cloud.firestore {
       allow delete: if signedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
     }
 
-    // ---------- events, fight cards ----------
+    // ---------- events, bout lists ----------
     match /events/{id} {
       allow read: if resource.data.published == true || isAdmin();
       allow write: if isAdmin();
     }
 
+    // One record per event (same ID) with its whole bout list. An admin can hide the list while preparing it.
     match /bouts/{id} {
-      allow read: if true;
+      allow get: if resource == null || resource.data.hidden == false || isAdmin();
+      allow list: if resource.data.hidden == false || isAdmin();
       allow write: if isAdmin();
+    }
+
+    // Referees' phone and licence numbers: admins only. The bout list shows a referee's name.
+    match /referees/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // The last entry number given out, for each set of letters (like ICFNAC)
+    match /counters/{id} {
+      allow read, write: if isAdmin();
     }
 
     // ---------- fight videos (links to YouTube; the videos themselves stay on YouTube) ----------
@@ -118,13 +130,14 @@ service cloud.firestore {
     function validFighter(d) {
       return d.keys().hasOnly([
           'firstName', 'lastName', 'nickname', 'gender', 'city', 'state', 'country',
-          'heightCm', 'weightKg', 'reachCm', 'stance', 'disciplines', 'level',
+          'heightCm', 'weightKg', 'weightCategory', 'reachCm', 'stance', 'disciplines', 'level',
           'wins', 'losses', 'draws', 'clubName', 'coach', 'instagram', 'bio', 'thumb', 'photoId',
           'ownerUid', 'clubId', 'verified', 'featured', 'createdAt', 'updatedAt'])
         && required(d.firstName, 40)
         && text(d.lastName, 40)
         && text(d.nickname, 40)
         && text(d.clubName, 80)
+        && text(d.weightCategory, 40)
         && text(d.bio, 600)
         && text(d.thumb, 300000)
         && text(d.photoId, 80)
@@ -156,7 +169,7 @@ service cloud.firestore {
 
       allow delete: if signedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
 
-      // Date of birth, phone, emergency contact, medical notes: owner and admins only.
+      // Date of birth, phone, emergency contact, medical notes, coach and manager numbers: owner and admins only.
       match /private/{docId} {
         allow read: if signedIn() && (
           get(/databases/$(database)/documents/fighters/$(id)).data.ownerUid == request.auth.uid
@@ -164,7 +177,7 @@ service cloud.firestore {
         allow write: if signedIn() && docId == 'info'
           && (request.resource == null || (
               request.resource.data.keys().hasOnly(['dob', 'phone', 'email', 'emergencyName', 'emergencyPhone',
-                'bloodGroup', 'medical', 'guardianName', 'guardianPhone'])
+                'bloodGroup', 'address', 'medical', 'guardianName', 'guardianPhone', 'coachPhone', 'managerName', 'managerPhone'])
               && text(request.resource.data.medical, 600)))
           && (getAfter(/databases/$(database)/documents/fighters/$(id)).data.ownerUid == request.auth.uid
               || isAdmin());
@@ -200,21 +213,24 @@ service cloud.firestore {
       match /private/{docId} {
         allow read: if signedIn() && (id == request.auth.uid || isAdmin());
         allow write: if signedIn() && docId == 'info'
-          && (request.resource == null || request.resource.data.keys().hasOnly(['phone', 'email', 'address']))
+          && (request.resource == null || request.resource.data.keys().hasOnly(
+              ['phone', 'email', 'address', 'coachPhone', 'managerName', 'managerPhone']))
           && (id == request.auth.uid || isAdmin());
       }
     }
 
     // ---------- fight registrations (ID is eventId_fighterId) ----------
-    function validRegistration(id, d) {
+    // entryNo is given by ICF on approval: empty at first, unchanged when a fighter registers again.
+    function validRegistration(id, d, entryNo) {
       let fighter = get(/databases/$(database)/documents/fighters/$(d.fighterId)).data;
       let event = get(/databases/$(database)/documents/events/$(d.eventId)).data;
       return signedIn()
         && id == d.eventId + '_' + d.fighterId
         && d.keys().hasOnly([
-          'eventId', 'fighterId', 'discipline', 'weightClass', 'weightKg', 'level', 'notes',
+          'eventId', 'fighterId', 'discipline', 'ruleset', 'weightClass', 'weightKg', 'level', 'notes',
           'eventTitle', 'fighterName', 'clubId', 'clubName', 'ownerUid', 'status', 'adminNote', 'boutId',
-          'createdAt', 'updatedAt'])
+          'entryNo', 'createdAt', 'updatedAt'])
+        && d.entryNo == entryNo
         && d.ownerUid == request.auth.uid
         && fighter.ownerUid == request.auth.uid
         && d.clubId == fighter.clubId
@@ -226,19 +242,20 @@ service cloud.firestore {
         && d.status == 'pending'
         && d.adminNote == ''
         && d.boutId == ''
+        && text(d.ruleset, 40)
         && text(d.notes, 600)
         && text(d.fighterName, 90);
     }
 
     match /registrations/{id} {
       allow read: if (signedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
-      allow create: if validRegistration(id, incoming());
+      allow create: if validRegistration(id, incoming(), '');
       allow update: if isAdmin()
         || (signedIn() && resource.data.ownerUid == request.auth.uid && (
             // withdraw
             (changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'withdrawn')
             // register again after withdrawing
-            || (resource.data.status == 'withdrawn' && validRegistration(id, incoming()))
+            || (resource.data.status == 'withdrawn' && validRegistration(id, incoming(), resource.data.get('entryNo', '')))
           ));
       allow delete: if isAdmin();
     }

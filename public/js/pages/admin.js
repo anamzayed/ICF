@@ -50,6 +50,7 @@
       events: () => store.listEvents({ scope: 'all' }),
       fighters: () => store.listFighters({ scope: 'all' }),
       clubs: () => store.listClubs({ scope: 'all' }),
+      referees: () => store.listReferees(),
       regs: () => store.listRegistrations({ scope: 'all' }),
       tickets: () => store.listBookings({ scope: 'all' }),
       messages: () => store.listMessages(),
@@ -63,12 +64,12 @@
 
     const TABS = [
       ['overview', 'Overview', 'grid'], ['events', 'Events', 'calendar'], ['videos', 'Videos', 'video'],
-      ['registrations', 'Event registrations', 'users'], ['fighters', 'Fighters', 'user'], ['clubs', 'Clubs', 'shield'],
+      ['registrations', 'Event registrations', 'users'], ['bouts', 'Bout list', 'list'], ['referees', 'Referees', 'whistle'], ['fighters', 'Fighters', 'user'], ['clubs', 'Clubs', 'shield'],
       ['tickets', 'Tickets', 'ticket'], ['shop', 'Shop', 'bag'], ['orders', 'Shop orders', 'box'],
       ['messages', 'Messages', 'inbox'], ['settings', 'Settings', 'settings']
     ];
     let active = TABS.some((t) => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
-    const view = { cardEvent: '', regStatus: '', fStatus: '', fQuery: '', tEvent: '', tStatus: '', tQuery: '', oStatus: 'new' };
+    const view = { boutEvent: '', boutShow: '', regStatus: '', fStatus: '', fWeight: '', fQuery: '', tEvent: '', tStatus: '', tQuery: '', oStatus: 'new' };
 
     root.innerHTML = String(html`
       <header class="dash-head">
@@ -87,24 +88,33 @@
       show(a.dataset.tab);
     }));
 
-    async function show(id) {
+    // again: the open tab reloads after a change. Its rows stay on screen and keep working meanwhile.
+    // Tabs load one at a time, so a slow one can't put its rows over newer ones.
+    let loading = Promise.resolve();
+    function show(id, again) {
       active = id;
       $$('.dash__tab', root).forEach((a) => (a.dataset.tab === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
       ui.tabStrip($('.dash__nav', root));
       history.replaceState(null, '', '#' + id);
-      panel.onclick = null;
-      panel.onchange = null;
-      panel.oninput = null;
-      panel.innerHTML = String(ui.skeleton(4, 'skeleton--row'));
-      try {
-        await PANELS[id]();
-      } catch (e) {
-        console.error(e);
-        panel.innerHTML = String(ui.empty({ icon: 'alert', title: "This section couldn't load", text: ui.errorText(e) }));
-      }
-      badges();
+      const clear = () => {
+        panel.onclick = panel.onchange = panel.oninput = null;
+        panel.innerHTML = String(ui.skeleton(4, 'skeleton--row'));
+      };
+      if (!again) clear();
+      loading = loading.then(async () => {
+        if (id !== active) return;
+        try {
+          await PANELS[id]();
+        } catch (e) {
+          console.error(e);
+          panel.innerHTML = String(ui.empty({ icon: 'alert', title: "This section couldn't load", text: ui.errorText(e) }));
+        }
+        if (id !== active) return clear(); // another tab was opened meanwhile: it loads next
+        badges();
+      });
+      return loading;
     }
-    const rerender = () => show(active);
+    const rerender = () => show(active, true);
 
     async function badges() {
       try {
@@ -127,17 +137,24 @@
     /* ----- shared bits ----- */
     const head = (title, text, side) => html`<div class="panel-head"><div><h2 class="h3">${title}</h2>${text ? html`<p class="muted">${text}</p>` : ''}</div>${side ? html`<div class="panel-head__side">${side}</div>` : ''}</div>`;
     const sel = (name, options, value, labelText) => html`<label class="mini-field"><span>${labelText}</span><select name="${name}">${options.map(([v, l]) => html`<option value="${v}" ${String(v) === String(value) ? raw('selected') : ''}>${l}</option>`)}</select></label>`;
+    // fn can return the text to show, when it depends on what happened
     async function act(btn, fn, okText) {
+      const self = Array.from(btn.attributes).filter((a) => a.name.startsWith('data-')).map((a) => '[' + a.name + '="' + CSS.escape(a.value) + '"]').join('');
       ui.setBusy(btn, true);
       try {
-        await fn();
-        if (okText) ui.toast(okText);
+        const text = (await fn()) || okText;
+        if (text) ui.toast(text);
         await rerender();
+        // the same button again, for people working with the keyboard
+        const same = self && $(self, panel);
+        if (same) same.focus();
       } catch (e) {
         ui.toast(ui.errorText(e), 'error');
         ui.setBusy(btn, false);
       }
     }
+    const telLink = (n) => (n ? html`<a class="link" href="tel:${n.replace(/[^\d+]/g, '')}">${n}</a>` : '');
+    const entered = (r) => !!r && ['approved', 'matched'].includes(r.status); // "matched" is approved with a bout
     // The buyer's WhatsApp chat, with no text. Numbers without a country code are Indian.
     function waChat(t) {
       let n = String(t.phone || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -171,8 +188,10 @@
     }
     async function privateDetails(f) {
       const p = await store.getFighterPrivate(f.id).catch(() => ({}));
+      // A club's fighter: the coach and manager are the club's
+      const club = f.clubId ? (await get('clubs')).find((c) => c.id === f.clubId) : null;
+      const team = f.clubId ? await store.getClubPrivate(f.clubId).catch(() => ({})) : p;
       const age = ui.ageFrom(p.dob);
-      const minor = age != null && age < 18;
       const missing = html`<span class="pill pill--rejected">Missing</span>`;
       const row = (k, v) => html`<div class="facts__row"><dt>${k}</dt><dd>${v || '—'}</dd></div>`;
       // The same details, in the same order, as the form fighters and clubs fill in (js/forms.js)
@@ -183,13 +202,19 @@
           ${row('Division', f.gender === 'female' ? "Women's" : "Men's")}
           ${row('Date of birth', p.dob ? fmt.plain(p.dob) + (age != null ? ' (age ' + age + ')' : '') : '')}
           ${row('Weight', f.weightKg ? fmt.kg(f.weightKg) : '')}
-          ${row('Mobile number', p.phone ? html`<a class="link" href="tel:${p.phone.replace(/[^\d+]/g, '')}">${p.phone}</a>` : '')}
+          ${row('Weight category', ui.fighterClass(f))}
+          ${row('Mobile number', telLink(p.phone))}
+          ${row('Address', p.address)}
           ${row('District', f.city)}
           ${row('State', f.state)}
+          ${row('Blood group', p.bloodGroup)}
           ${row('Club or team', f.clubName || 'Independent')}
-          ${f.clubId ? '' : row('Coach', f.coach)}
-          ${row('Parent name', p.guardianName || (minor ? missing : ''))}
-          ${row('Parent number', p.guardianPhone ? html`<a class="link" href="tel:${p.guardianPhone.replace(/[^\d+]/g, '')}">${p.guardianPhone}</a>` : minor ? missing : '')}
+          ${row('Coach', f.clubId ? (club || {}).headCoach : f.coach)}
+          ${row('Coach number', telLink(team.coachPhone))}
+          ${row('Manager name', team.managerName)}
+          ${row('Manager number', telLink(team.managerPhone))}
+          ${row('Parent/guardian name', p.guardianName || missing)}
+          ${row('Parent/guardian number', telLink(p.guardianPhone) || missing)}
         </dl>
       </div>`;
     }
@@ -230,7 +255,7 @@
               <li>In <button class="link link--btn" type="button" data-go="settings">Settings</button>, add the UPI ID that receives ticket payments, and your phone or WhatsApp number.</li>
               <li>In <button class="link link--btn" type="button" data-go="events">Events</button>, create your first event. Turn on registration and tickets when you're ready.</li>
               <li>Share the site link on Instagram so fighters and clubs can create accounts.</li>
-              <li>Verify fighter profiles, then review event registrations.</li>
+              <li>Verify fighter profiles and approve event registrations, then build the bout list.</li>
             </ol>
           </div>` : ''}`);
         panel.onclick = (e) => {
@@ -289,82 +314,144 @@
         };
       },
 
-      /* ---------- fight cards ----------
-         Not in the menu: ICF removed this tab. To bring it back, add ['card', 'Fight cards', 'bolt'] to TABS. */
-      async card() {
+      /* ---------- bout list ---------- */
+      async bouts() {
         const events = await get('events');
         if (!events.length) {
-          panel.innerHTML = String(html`${head('Fight cards')}${ui.empty({ icon: 'calendar', title: 'Create an event first', text: 'Fight cards belong to an event.', action: html`<button class="btn btn--red" type="button" data-go="events">Go to events</button>` })}`);
+          panel.innerHTML = String(html`${head('Bout list')}${ui.empty({ icon: 'calendar', title: 'Create an event first', text: 'Each event has its own bout list.', action: html`<button class="btn btn--red" type="button" data-go="events">Go to events</button>` })}`);
           panel.onclick = (e) => e.target.closest('[data-go]') && show('events');
           return;
         }
-        const ordered = events.filter((e) => !ui.isPast(e)).concat(events.filter((e) => ui.isPast(e)).reverse());
-        if (!evById(events, view.cardEvent)) view.cardEvent = ordered[0].id;
-        const ev = evById(events, view.cardEvent);
-        const [bouts, regs] = await Promise.all([store.listBouts(ev.id), get('regs')]);
-        const evRegs = regs.filter((r) => r.eventId === ev.id);
-        const waiting = evRegs.filter((r) => r.status === 'approved');
+        // Next event first, then the samples, then the ones that are over (newest first)
+        const rank = (e) => (ui.isPast(e) || e.status === 'cancelled' ? 2 : e.sample ? 1 : 0);
+        const ordered = events.slice().sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? -1 : 1) * String(a.startsAt).localeCompare(String(b.startsAt)));
+        if (!evById(events, view.boutEvent)) view.boutEvent = ordered[0].id;
+        const ev = evById(events, view.boutEvent);
+        const [{ bouts, hidden }, regs, fighters] = await Promise.all([store.getBoutList(ev.id), get('regs'), get('fighters')]);
+        const inBout = new Set(bouts.flatMap((b) => b.fighterIds));
+        const regOf = {};
+        regs.filter((r) => r.eventId === ev.id).forEach((r) => {
+          if (entered(r)) r.status = inBout.has(r.fighterId) ? 'matched' : 'approved';
+          regOf[r.fighterId] = r;
+        });
+        const waiting = waitingByClass(Object.values(regOf).filter((r) => r.status === 'approved' && fighters.some((f) => f.id === r.fighterId)), fighters);
+        const waitingCount = waiting.reduce((n, g) => n + g.rows.length, 0);
+        const left = bouts.filter((b) => !b.result).length;
+        const rows = bouts.filter((b) => (view.boutShow === 'open' ? !b.result : view.boutShow === 'done' ? b.result : true));
+        const days = new Set(bouts.map((b) => fmt.wday(b.startsAt)).filter(Boolean)).size;
+        const side = (c, s, b) => {
+          const r = regOf[c.fighterId];
+          const won = b.result && b.result.winner === s;
+          return html`<div class="duel__side duel__side--${s}"><span class="sr-only">${s === 'red' ? 'Red' : 'Blue'} corner:</span><strong>${c.name}</strong>${won ? html`<span class="bout__win">Winner</span>` : ''}${r && !entered(r) ? html`<span class="pill pill--rejected">${ui.label('reg', r.status)}</span>` : ''}
+            <span class="cell-note">${[r && r.entryNo, c.club || 'Independent'].filter(Boolean).join(', ')}</span></div>`;
+        };
+        const winner = (b) => {
+          if (!b.result) return html`<button class="btn btn--ghost btn--sm" type="button" data-win="${b.id}" aria-label="Set the winner of bout ${b.order}">Set winner</button>`;
+          const w = b.result.winner;
+          const how = ui.resultText(b.result);
+          return html`<strong>${w === 'red' ? b.red.name : w === 'blue' ? b.blue.name : w === 'draw' ? 'Draw' : 'No contest'}</strong>
+            ${['red', 'blue'].includes(w) && how ? html`<span class="cell-note">${how}</span>` : w === 'draw' && b.result.method ? html`<span class="cell-note">${b.result.method}</span>` : ''}
+            <button class="link link--btn" type="button" data-win="${b.id}" aria-label="Change the result of bout ${b.order}">Change</button>`;
+        };
         panel.innerHTML = String(html`
-          ${head('Fight cards', 'Build the card from approved registrations. Red corner on the left, blue on the right.', html`<button class="btn btn--red" type="button" data-add>${icon('plus')}Add bout</button>`)}
-          <div class="filters filters--inline">${sel('cardEvent', ordered.map((e) => [e.id, e.title + ' (' + fmt.plain(e.startsAt) + ')']), ev.id, 'Event')}</div>
-          <div class="card-admin">
-            <div class="card-admin__main">
-              ${bouts.length
-                ? html`<div class="card-list">${ui.fightCard(bouts, {
-                    showSample: false,
-                    actions: (b) => html`<span class="bout__admin">
-                      <button class="icon-btn" type="button" data-up="${b.id}" aria-label="Move up">${icon('up')}</button>
-                      <button class="icon-btn" type="button" data-down="${b.id}" aria-label="Move down">${icon('down')}</button>
-                      <button class="icon-btn" type="button" data-bout="${b.id}" aria-label="Edit bout or add result">${icon('edit')}</button>
-                      <button class="icon-btn" type="button" data-boutvideo="${b.id}" aria-label="Add a video of this bout">${icon('video')}</button>
-                      <button class="icon-btn icon-btn--danger" type="button" data-unbout="${b.id}" aria-label="Delete bout">${icon('trash')}</button>
-                    </span>`
-                  })}</div>`
-                : ui.empty({ icon: 'bolt', title: 'No bouts on this card yet', text: 'Add a bout and pick a fighter for each corner.' })}
-            </div>
-            <aside class="panel panel--quiet card-admin__side">
-              <h3 class="h3">Approved, waiting for a bout</h3>
-              ${waiting.length
-                ? html`<ul class="wait-list">${waiting.map((r) => html`<li><strong>${r.fighterName}</strong><span class="muted">${ui.className(r.weightClass)}, ${r.discipline}${r.weightKg ? ', ' + r.weightKg + ' kg' : ''}</span></li>`)}</ul>`
-                : html`<p class="muted">Nobody is waiting. Approve them in the Event registrations tab.</p>`}
-            </aside>
-          </div>`);
-        panel.onchange = (e) => {
-          if (e.target.name === 'cardEvent') {
-            view.cardEvent = e.target.value;
+          ${head('Bout list', 'Who fights whom and when, and who won.', html`<button class="btn btn--red" type="button" data-add>${icon('plus')}Add bout</button>`)}
+          <div class="filters filters--inline">
+            ${sel('boutEvent', ordered.map((e) => [e.id, e.title + ' (' + fmt.plain(e.startsAt) + ')']), ev.id, 'Event')}
+            ${sel('boutShow', [['', 'All bouts'], ['open', 'No winner yet'], ['done', 'Finished']], view.boutShow, 'Show')}
+          </div>
+          ${ui.field({ name: 'boutsShown', type: 'toggle', label: 'Show this bout list on the website', help: ev.published ? '' : 'The event itself is hidden, so visitors can\u2019t see it yet. Turn on "Show this event on the website" in Events.' }, !hidden)}
+          ${bouts.length ? html`<p class="result-count bouts-count">${bouts.length} ${bouts.length === 1 ? 'bout' : 'bouts'}, ${left ? left + ' without a winner' : 'all finished'}</p>` : ''}
+          ${rows.length
+            ? ui.table([
+                { label: 'Bout', cell: (b) => html`<strong class="num">${b.order}</strong><span class="cell-note bout-when">${days > 1 && fmt.wday(b.startsAt) ? html`${fmt.wday(b.startsAt)}<br>` : ''}${ui.boutTime(b)}</span>` },
+                { label: 'Fighters', cell: (b) => html`<div class="duel">${side(b.red, 'red', b)}${side(b.blue, 'blue', b)}</div>` },
+                { label: 'Category', cell: (b) => html`${ui.boutWeight(b)}<span class="cell-note">${ui.disciplineText(b)}, ${b.rounds} \u00d7 ${b.roundMinutes} min</span>${b.titleFight ? html`<span class="tag tag--gold">Title fight</span>` : ''}` },
+                { label: 'Referee', cell: (b) => b.refereeName || html`<span class="muted">Not chosen</span>` },
+                { label: 'Winner', cell: winner },
+                { label: '', cls: 'cell-actions', cell: (b) => html`<div class="bout-tools">
+                    ${view.boutShow ? '' : html`<button class="icon-btn" type="button" data-up="${b.id}" aria-label="Move bout ${b.order} earlier" ${b === bouts[0] ? raw('disabled') : ''}>${icon('up')}</button>`}
+                    ${view.boutShow ? '' : html`<button class="icon-btn" type="button" data-down="${b.id}" aria-label="Move bout ${b.order} later" ${b === bouts[bouts.length - 1] ? raw('disabled') : ''}>${icon('down')}</button>`}
+                    <button class="icon-btn" type="button" data-bout="${b.id}" aria-label="Edit bout ${b.order}">${icon('edit')}</button>
+                    <button class="icon-btn icon-btn--danger" type="button" data-unbout="${b.id}" aria-label="Delete bout ${b.order}">${icon('trash')}</button></div>` }
+              ], rows)
+            : bouts.length
+              ? ui.empty({ icon: 'list', title: view.boutShow === 'done' ? 'No bout is finished yet' : 'Every bout has a winner', text: 'Choose "All bouts" to see the whole list.' })
+              : ui.empty({ icon: 'list', title: 'No bouts yet', text: waitingCount ? 'Press "Add bout", or "Make a bout" next to a weight category below.' : 'Approve fighters in Event registrations first. Then put them in bouts here.' })}
+          <section class="waiting" aria-labelledby="waiting-title">
+            <h3 class="h3" id="waiting-title">Approved, no bout yet${waitingCount ? ' (' + waitingCount + ')' : ''}</h3>
+            ${waiting.length
+              ? ui.table([
+                  { label: 'Weight category', cell: (g) => html`<strong>${g.name}</strong>` },
+                  { label: 'Fighters', cell: (g) => html`<ul class="wait-list">${g.rows.map((r) => html`<li>${r.fighterName}<span class="cell-note">${[r.entryNo, r.clubName || 'Independent'].filter(Boolean).join(', ')}</span></li>`)}</ul>` },
+                  { label: '', cls: 'cell-actions', cell: (g) => (g.rows.length > 1 ? html`<button class="btn btn--ghost btn--sm" type="button" data-pair="${g.name}">Make a bout</button>` : '') }
+                ], waiting)
+              : html`<p class="muted">${Object.values(regOf).some(entered) ? 'Every approved fighter has a bout.' : 'No approved fighters yet. Approve them in Event registrations.'}</p>`}
+          </section>`);
+        panel.onchange = async (e) => {
+          if (e.target.name === 'boutsShown') {
+            const on = e.target.checked;
+            e.target.disabled = true;
+            try {
+              await store.setBoutsHidden(ev.id, !on);
+              ui.toast(on ? 'The bout list is on the website.' : 'The bout list is hidden from the website.');
+            } catch (err) {
+              ui.toast(ui.errorText(err), 'error');
+            }
+            return rerender();
+          }
+          if (e.target.name in view) {
+            view[e.target.name] = e.target.value;
             rerender();
           }
         };
-        const sorted = bouts.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
         panel.onclick = async (e) => {
-          if (e.target.closest('[data-add]')) return boutDialog(ev, null, bouts.length);
-          const ed = e.target.closest('[data-bout]');
-          if (ed) return boutDialog(ev, bouts.find((b) => b.id === ed.dataset.bout), bouts.length);
-          const bv = e.target.closest('[data-boutvideo]');
-          if (bv) return videoDialog(null, { kind: 'fight', eventId: ev.id, boutId: bv.dataset.boutvideo });
-          const del = e.target.closest('[data-unbout]');
-          if (del) {
-            const ok = await ui.confirmBox('Remove this bout from the card? Both fighters\u2019 registrations go back to Approved.', { title: 'Delete bout', confirmText: 'Delete bout', danger: true });
-            if (ok) await act(del, async () => {
-              await store.deleteBout(del.dataset.unbout);
-              drop('regs', 'videos');
-            }, 'Bout deleted.');
+          const find = (attr) => {
+            const b = e.target.closest('[' + attr + ']');
+            return b ? [b, bouts.find((x) => x.id === b.getAttribute(attr))] : [null, null];
+          };
+          if (e.target.closest('[data-add]')) return boutDialog(ev, null, bouts);
+          const pair = e.target.closest('[data-pair]');
+          if (pair) return boutDialog(ev, null, bouts, waiting.find((g) => g.name === pair.dataset.pair).rows.slice(0, 2).map((r) => r.fighterId));
+          let [btn, b] = find('data-win');
+          if (btn) return winnerDialog(ev, b);
+          [btn, b] = find('data-bout');
+          if (btn) return boutDialog(ev, b, bouts);
+          [btn, b] = find('data-unbout');
+          if (btn) {
+            const ok = await ui.confirmBox('Delete bout ' + b.order + ', ' + U.boutNames(b) + '?' + (b.result ? ' Its result is deleted too.' : '') + ' Both fighters stay approved. This cannot be undone.', { title: 'Delete bout', confirmText: 'Delete bout', danger: true });
+            if (ok) await act(btn, async () => { await store.deleteBout(ev.id, b.id); drop('videos'); }, 'Bout deleted.');
             return;
           }
-          const mv = e.target.closest('[data-up],[data-down]');
-          if (mv) {
-            const id = mv.dataset.up || mv.dataset.down;
-            const i = sorted.findIndex((b) => b.id === id);
-            const j = mv.dataset.up ? i - 1 : i + 1;
-            if (j < 0 || j >= sorted.length) return;
-            const a = sorted[i];
-            const b = sorted[j];
-            await act(mv, async () => {
-              const reorder = sorted.map((x, k) => (x === a ? b : x === b ? a : x));
-              for (let k = 0; k < reorder.length; k++) {
-                if ((reorder[k].order || 0) !== k + 1) await store.saveBout(reorder[k].id, Object.assign({}, reorder[k], { order: k + 1 }));
-              }
-            });
+          [btn, b] = find('data-up');
+          if (btn) return act(btn, () => store.moveBout(ev.id, b.id, -1));
+          [btn, b] = find('data-down');
+          if (btn) return act(btn, () => store.moveBout(ev.id, b.id, 1));
+        };
+      },
+
+      /* ---------- referees ---------- */
+      async referees() {
+        const referees = await get('referees');
+        panel.innerHTML = String(html`
+          ${head('Referees', 'Add them once, then choose one for each bout in Bout list. Visitors see the name only.', html`<button class="btn btn--red" type="button" data-new>${icon('plus')}Add referee</button>`)}
+          ${referees.length
+            ? ui.table([
+                { label: 'Name', cell: (r) => html`<strong>${r.name}</strong>${r.sample ? ui.sampleTag() : ''}` },
+                { label: 'Phone', cell: (r) => telLink(r.phone) || '\u2014' },
+                { label: 'Licence number', cell: (r) => r.licenceNo || '\u2014' },
+                { label: '', cls: 'cell-actions', cell: (r) => html`<button class="icon-btn" type="button" data-edit="${r.id}" aria-label="Edit ${r.name}">${icon('edit')}</button>
+                    <button class="icon-btn icon-btn--danger" type="button" data-del="${r.id}" aria-label="Delete ${r.name}">${icon('trash')}</button>` }
+              ], referees)
+            : ui.empty({ icon: 'whistle', title: 'No referees yet', text: 'Add the referees who work at ICF events.' })}`);
+        panel.onclick = async (e) => {
+          if (e.target.closest('[data-new]')) return refereeDialog(null);
+          const ed = e.target.closest('[data-edit]');
+          if (ed) return refereeDialog(referees.find((r) => r.id === ed.dataset.edit));
+          const del = e.target.closest('[data-del]');
+          if (del) {
+            const r = referees.find((x) => x.id === del.dataset.del);
+            const ok = await ui.confirmBox('Delete ' + r.name + ' from the referees? Their name stays on the bouts they already have.', { title: 'Delete referee', confirmText: 'Delete', danger: true });
+            if (ok) await act(del, async () => { await store.deleteReferee(r.id); drop('referees'); }, 'Referee deleted.');
           }
         };
       },
@@ -433,16 +520,16 @@
         const rows = active.filter((r) => !view.regStatus || (r.status === 'matched' ? 'approved' : r.status) === view.regStatus)
           .sort((a, b) => (b.status === 'pending') - (a.status === 'pending')); // needs review first, then newest
         panel.innerHTML = String(html`
-          ${head('Event registrations', 'Approve or decline fighters who registered for an event.')}
+          ${head('Event registrations', 'Approve or decline fighters who registered for an event. Approving gives the fighter an entry number.')}
           <div class="filters filters--inline">
             ${sel('regStatus', [['', 'All'], ['approved', 'Approved'], ['rejected', 'Declined']], view.regStatus, 'Status')}
           </div>
           ${rows.length
             ? ui.table([
+                { label: 'Entry no.', cell: (r) => (r.entryNo ? html`<strong class="num">${r.entryNo}</strong>` : html`<span class="muted">\u2014</span>`) },
                 { label: 'Fighter', cell: (r) => html`<strong>${r.fighterName}</strong>${r.sample ? ui.sampleTag() : ''}<span class="cell-note">${r.clubName || 'Independent'}</span>` },
-                { label: 'Event', cell: (r) => r.eventTitle },
-                { label: 'Class', cell: (r) => html`${ui.className(r.weightClass)}<span class="cell-note">${r.discipline}, ${ui.label('level', r.level)}</span>` },
-                { label: 'Sent', cell: (r) => fmt.stamp(r.createdAt) },
+                { label: 'Event', cell: (r) => html`${r.eventTitle}<span class="cell-note">Sent ${fmt.stamp(r.createdAt)}</span>` },
+                { label: 'Category', cell: (r) => html`${ui.className(r.weightClass)}<span class="cell-note">${ui.disciplineText(r)}, ${ui.label('level', r.level)}</span>` },
                 { label: 'Status', cell: (r) => (r.status === 'pending' ? html`<span class="muted">Not decided</span>` : ui.pill('reg', r.status)) },
                 { label: '', cls: 'cell-actions', cell: (r) => html`
                     ${r.status === 'pending' ? html`<button class="btn btn--ghost btn--sm" type="button" data-set="approved" data-id="${r.id}">Approve</button>` : ''}
@@ -466,15 +553,16 @@
               if (note === null) return;
             }
             return act(set, async () => {
-              await store.updateRegistration(set.dataset.id, note ? { status: set.dataset.set, adminNote: note } : { status: set.dataset.set });
-              drop('regs');
-            }, set.dataset.set === 'approved' ? 'Registration approved.' : 'Registration declined.');
+              const r = regs.find((x) => x.id === set.dataset.id);
+              Object.assign(r, await store.updateRegistration(r.id, note ? { status: set.dataset.set, adminNote: note } : { status: set.dataset.set }));
+              return set.dataset.set === 'approved' ? 'Approved. Entry number ' + r.entryNo + '.' : 'Registration declined.';
+            });
           }
           const del = e.target.closest('[data-del]');
           if (del) {
             const r = regs.find((x) => x.id === del.dataset.del);
-            const ok = await ui.confirmBox('Delete the registration of ' + r.fighterName + ' for ' + r.eventTitle + '? The fighter\'s profile stays.' + (r.status === 'matched' ? ' Their bout stays on record.' : '') + ' This cannot be undone.', { title: 'Delete registration', confirmText: 'Delete', danger: true });
-            if (ok) await act(del, async () => { await store.deleteRegistration(r.id); drop('regs'); }, 'Registration deleted.');
+            const ok = await ui.confirmBox('Delete the registration of ' + r.fighterName + ' for ' + r.eventTitle + '? The fighter\'s profile stays.' + (r.status === 'matched' ? ' Their bout stays in the bout list.' : '') + ' This cannot be undone.', { title: 'Delete registration', confirmText: 'Delete', danger: true });
+            if (ok) await act(del, async () => { await store.deleteRegistration(r.id); regs.splice(regs.indexOf(r), 1); }, 'Registration deleted.');
             return;
           }
           const v = e.target.closest('[data-view]');
@@ -484,7 +572,7 @@
             ui.dialog({
               title: r.fighterName,
               wide: true,
-              body: html`<p class="muted">${r.eventTitle}: ${ui.className(r.weightClass)}, ${r.discipline}, entered at ${r.weightKg || '?'} kg, ${ui.label('level', r.level)}. Status: ${ui.label('reg', r.status)}.</p>
+              body: html`<p class="muted">${r.eventTitle}: ${ui.className(r.weightClass)}, ${ui.disciplineText(r)}, entered at ${r.weightKg || '?'} kg, ${ui.label('level', r.level)}. Status: ${ui.label('reg', r.status)}.${r.entryNo ? html` Entry number: <strong>${r.entryNo}</strong>.` : ''}</p>
                 ${r.notes ? html`<div class="note">${icon('info')}<span><strong>Fighter's note:</strong> ${r.notes}</span></div>` : ''}
                 ${f ? await privateDetails(f) : html`<p class="muted">This fighter profile has been deleted.</p>`}`
             });
@@ -494,22 +582,27 @@
 
       /* ---------- fighters ---------- */
       async fighters() {
-        const fighters = await get('fighters');
+        const [fighters, regs] = await Promise.all([get('fighters'), get('regs')]);
+        const codes = ui.entryNumbers(regs);
         const q = view.fQuery.toLowerCase();
+        const classes = ui.fighterClasses(fighters);
+        if (!classes.includes(view.fWeight)) view.fWeight = '';
         const rows = fighters
           .filter((f) => (view.fStatus === 'unverified' ? !f.verified : view.fStatus === 'verified' ? f.verified : true))
-          .filter((f) => !q || [U.fullName(f), f.nickname, f.clubName, f.city].join(' ').toLowerCase().includes(q))
+          .filter((f) => !view.fWeight || ui.fighterClass(f) === view.fWeight)
+          .filter((f) => !q || [U.fullName(f), f.nickname, f.clubName, f.city].concat(codes[f.id] || []).join(' ').toLowerCase().includes(q))
           .sort((a, b) => (a.verified === b.verified ? (b.createdAt || 0) - (a.createdAt || 0) : a.verified ? 1 : -1));
         panel.innerHTML = String(html`
           ${head('Fighters', 'Verify profiles to show them on the public roster. Featured fighters appear on the home page.')}
           <div class="filters filters--inline">
-            <label class="mini-field mini-field--grow"><span>Search</span><input type="search" name="fQuery" value="${view.fQuery}" placeholder="Name, club or city"></label>
+            <label class="mini-field mini-field--grow"><span>Search</span><input type="search" name="fQuery" value="${view.fQuery}" placeholder="Name, entry no., club or city"></label>
+            ${sel('fWeight', [['', 'All']].concat(classes.map((c) => [c, c])), view.fWeight, 'Weight category')}
             ${sel('fStatus', [['', 'All'], ['unverified', 'Awaiting verification'], ['verified', 'Verified']], view.fStatus, 'Status')}
           </div>
           ${rows.length
             ? ui.table([
-                { label: 'Fighter', cell: (f) => html`<span class="cell-person">${ui.photo(f.thumb, U.fullName(f), 'neutral', 'photo--xs')}<span><strong>${U.fullName(f)}</strong>${f.sample ? ui.sampleTag() : ''}<span class="cell-note">${f.clubName || 'Independent'}</span></span></span>` },
-                { label: 'Class', cell: (f) => html`${(ui.classFor(f.weightKg) || {}).name || '—'}<span class="cell-note">${fmt.kg(f.weightKg)}</span>` },
+                { label: 'Fighter', cell: (f) => html`<span class="cell-person">${ui.photo(f.thumb, U.fullName(f), 'neutral', 'photo--xs')}<span><strong>${U.fullName(f)}</strong>${f.sample ? ui.sampleTag() : ''}${codes[f.id] ? ui.entryCell(codes[f.id]) : ''}<span class="cell-note">${f.clubName || 'Independent'}</span></span></span>` },
+                { label: 'Weight category', cell: (f) => html`${ui.fighterClass(f) || '—'}<span class="cell-note">Weight ${fmt.kg(f.weightKg)}</span>` },
                 { label: 'Record', cell: (f) => html`<span class="num">${U.recordText(f)}</span><span class="cell-note">${ui.label('level', f.level)}</span>` },
                 { label: 'Status', cell: (f) => html`${f.verified ? html`<span class="tag tag--verified">${icon('shield')}Verified</span>` : html`<span class="pill pill--pending">Awaiting</span>`}${f.featured ? html`<span class="tag tag--gold">${icon('star')}Featured</span>` : ''}` },
                 { label: '', cls: 'cell-actions', cell: (f) => html`
@@ -535,8 +628,8 @@
           }, 300);
         };
         panel.onchange = (e) => {
-          if (e.target.name === 'fStatus') {
-            view.fStatus = e.target.value;
+          if (e.target.name === 'fStatus' || e.target.name === 'fWeight') {
+            view[e.target.name] = e.target.value;
             rerender();
           }
         };
@@ -595,9 +688,11 @@
             ui.dialog({
               title: c.name,
               body: html`<dl class="facts facts--compact">
-                ${row('Head coach', c.headCoach)}${row('Location', [c.city, c.state].filter(Boolean).join(', '))}${row('Founded', c.founded)}
+                ${row('Phone', telLink(p.phone))}
+                ${row('Head coach', c.headCoach)}${row('Coach number', telLink(p.coachPhone))}
+                ${row('Manager name', p.managerName)}${row('Manager number', telLink(p.managerPhone))}
+                ${row('Location', [c.city, c.state].filter(Boolean).join(', '))}${row('Founded', c.founded)}
                 ${row('Disciplines', (c.disciplines || []).join(', '))}
-                ${row('Phone', p.phone ? html`<a class="link" href="tel:${p.phone.replace(/[^\d+]/g, '')}">${p.phone}</a>` : '')}
                 ${row('Email', p.email ? html`<a class="link" href="mailto:${p.email}">${p.email}</a>` : '')}
                 ${row('Address', p.address)}
                 ${row('Instagram', c.instagram ? html`<a class="link" href="https://www.instagram.com/${enc(c.instagram)}/" target="_blank" rel="noopener">@${c.instagram}</a>` : '')}
@@ -1022,7 +1117,8 @@
         { name: 'title', label: 'Event name', required: true, maxlength: 80, span: 'full', placeholder: 'ICF Fight Night 1' },
         { name: 'tagline', label: 'Short line under the name', optional: true, maxlength: 140, span: 'full' },
         { name: 'startsAt', label: 'Date and start time (IST)', type: 'datetime-local', required: true },
-        { name: 'status', label: 'Status', type: 'select', options: [['upcoming', 'Upcoming'], ['completed', 'Completed'], ['cancelled', 'Cancelled']] },
+        { name: 'endsOn', label: 'Last day', type: 'date', optional: true, help: 'Only if it runs for more than one day.' },
+        { name: 'status', label: 'Status', type: 'select', span: 'full', options: [['upcoming', 'Upcoming'], ['completed', 'Completed'], ['cancelled', 'Cancelled']] },
         { name: 'venue', label: 'Venue', maxlength: 80, required: true },
         { name: 'city', label: 'City', maxlength: 60, value: 'Kozhikode' },
         { name: 'address', label: 'Address', maxlength: 160, optional: true, span: 'full' },
@@ -1034,12 +1130,17 @@
         { name: 'registrationDeadline', label: 'Last day to register', type: 'date', optional: true },
         { name: 'disciplines', label: 'Disciplines', type: 'checks', options: ui.disciplines() },
         { name: 'weightClasses', label: 'Weight classes', type: 'checks', options: classes.map((c) => [c.id, c.name]) },
+        { type: 'legend', label: 'Entry numbers', help: 'Each fighter you approve gets the next number. To start again from a lower number, first delete the registrations that already have one.' },
+        { name: 'entryLetters', label: 'Starts with', required: true, maxlength: 12, pattern: '^[A-Za-z0-9\\-]+$', msg: 'Use letters, numbers and dashes only.', attrs: { autocapitalize: 'characters' } },
+        { name: 'entryFirst', label: 'First number', type: 'number', required: true, min: 1, max: 999999, step: 1, inputmode: 'numeric' },
         { type: 'legend', label: 'Tickets' },
         { name: 'ticketsOpen', type: 'toggle', label: 'Tickets on sale' }
       ];
+      const series = U.entrySeries(ev);
+      const entry = { entryLetters: series.letters, entryFirst: series.first };
       const vals = ev
-        ? Object.assign({}, ev, { startsAt: ui.toISTInput(ev.startsAt), poster: ev.cover })
-        : { status: 'upcoming', city: 'Kozhikode', disciplines: ui.disciplines().slice(0, 2), weightClasses: classes.map((c) => c.id) };
+        ? Object.assign({}, ev, entry, { startsAt: ui.toISTInput(ev.startsAt), poster: ev.cover })
+        : { ...entry, status: 'upcoming', city: 'Kozhikode', disciplines: ui.disciplines().slice(0, 2), weightClasses: classes.map((c) => c.id) };
       const tiers = ev ? U.tierList(ev.tiers) : [{ name: 'General', price: '' }];
       const dlg = ui.dialog({
         title: ev ? 'Edit event' : 'New event',
@@ -1064,7 +1165,12 @@
         e.preventDefault();
         if (!ui.validate(form) || !form.reportValidity()) return;
         const data = ui.readForm(form, list.concat([{ name: 'published', type: 'toggle' }]));
-        data.startsAt = ui.fromISTInput(data.startsAt);
+        // An event with a date but no time yet shows 12:00 in the form: left alone, it still has no time
+        data.startsAt = ev && data.startsAt === vals.startsAt ? ev.startsAt : ui.fromISTInput(data.startsAt);
+        if (data.endsOn && data.endsOn < ui.toISTInput(data.startsAt).slice(0, 10)) {
+          form.elements.endsOn.focus();
+          return ui.showFieldError(form.elements.endsOn.closest('.field'), 'The last day can\u2019t be before the first.');
+        }
         data.tiers = $$('#tier-rows .repeater__row', form).map((r) => ({
           id: $('[name=tier_id]', r).value,
           name: $('[name=tier_name]', r).value,
@@ -1092,13 +1198,42 @@
       });
     }
 
-    async function boutDialog(ev, bout, count) {
-      const [fighters, regs] = await Promise.all([get('fighters'), get('regs')]);
+    // Fighters by weight category and kickboxing event. Male and female fighters in one category are listed apart.
+    function waitingByClass(rows, fighters) {
+      const groups = {};
+      rows.forEach((r) => {
+        const f = fighters.find((x) => x.id === r.fighterId) || {};
+        const name = ui.className(r.weightClass) + ', ' + (r.ruleset ? r.ruleset + ', ' : '') + (f.gender === 'female' ? 'female' : 'male');
+        (groups[name] = groups[name] || []).push(r);
+      });
+      return Object.keys(groups)
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        .map((name) => ({ name, rows: groups[name].sort((a, b) => a.fighterName.localeCompare(b.fighterName)) }));
+    }
+    // The days of an event as yyyy-mm-dd: one, or the first to the last of a championship
+    function eventDays(ev) {
+      const days = [ui.toISTInput(ev.startsAt).slice(0, 10)].filter(Boolean);
+      while (days.length && days.length < 31 && ev.endsOn > days[days.length - 1]) {
+        days.push(new Date(Date.parse(days[days.length - 1]) + 864e5).toISOString().slice(0, 10));
+      }
+      return days;
+    }
+    // When a new bout starts: after the last one, by the same gap as before it (10 minutes if that says nothing)
+    function nextStart(ev, bouts) {
+      const last = bouts[bouts.length - 1];
+      if (!last) return ev.startsAt || '';
+      if (!fmt.time(last.startsAt)) return last.startsAt;
+      const prev = bouts[bouts.length - 2];
+      const gap = prev && fmt.time(prev.startsAt) ? Date.parse(last.startsAt) - Date.parse(prev.startsAt) : 0;
+      return new Date(Date.parse(last.startsAt) + (gap > 0 && gap <= 36e5 ? gap : 6e5)).toISOString();
+    }
+
+    // bout: the bout to edit, or null to add one. pair: the two fighters to start with.
+    async function boutDialog(ev, bout, bouts, pair) {
+      const [fighters, regs, referees] = await Promise.all([get('fighters'), get('regs'), get('referees')]);
       const allRegs = regs.filter((r) => r.eventId === ev.id);
-      // Only fighters approved for this event can be picked ("matched" = already has a bout on this card).
-      const evRegs = allRegs
-        .filter((r) => ['approved', 'matched'].includes(r.status) && fighters.some((f) => f.id === r.fighterId))
-        .sort((x, y) => x.fighterName.localeCompare(y.fighterName));
+      // Only fighters approved for this event can be picked
+      const evRegs = allRegs.filter((r) => entered(r) && fighters.some((f) => f.id === r.fighterId));
       const toReview = allRegs.filter((r) => r.status === 'pending').length;
       const reviewText = toReview ? (toReview === 1 ? '1 registration still needs' : toReview + ' registrations still need') + ' review in Event registrations.' : '';
       if (!bout && evRegs.length < 2) {
@@ -1114,70 +1249,88 @@
         $('[data-toregs]', dlg).addEventListener('click', () => { dlg.close(); show('registrations'); });
         return;
       }
+      const last = bouts[bouts.length - 1] || {};
+      const b = bout || {
+        order: (last.order || 0) + 1,
+        startsAt: nextStart(ev, bouts),
+        segment: 'main-card',
+        discipline: last.discipline || (ev.disciplines || [])[0] || ui.disciplines()[0],
+        rounds: last.rounds || 3,
+        roundMinutes: last.roundMinutes || 3,
+        red: { fighterId: (pair || [])[0] },
+        blue: { fighterId: (pair || [])[1] }
+      };
       const regOf = (id) => evRegs.find((x) => x.fighterId === id);
+      const groups = waitingByClass(evRegs, fighters);
+      const others = (id) => bouts.filter((x) => x.fighterIds.includes(id) && !(bout && x.id === bout.id)).map((x) => x.order);
+      const option = (r, cur) => {
+        const nos = others(r.fighterId);
+        return html`<option value="${r.fighterId}" ${r.fighterId === cur ? raw('selected') : ''}>${[r.fighterName, r.entryNo, r.clubName].filter(Boolean).join(', ')}${nos.length ? ' (in bout ' + nos.join(', ') + ')' : ''}</option>`;
+      };
       const pick = (name, saved, text) => {
         const cur = (saved && saved.fighterId) || '';
-        return html`<div class="field field--half">
-        <label class="field__label" for="f-${name}">${text}<span class="req" aria-hidden="true">*</span></label>
-        <select id="f-${name}" name="${name}" required>
-          <option value="">Choose a registered fighter</option>
-          ${cur && !regOf(cur) ? html`<option value="${cur}" selected>${saved.name || 'Fighter'} (no approved registration)</option>` : ''}
-          ${evRegs.map((r) => html`<option value="${r.fighterId}" ${r.fighterId === cur ? raw('selected') : ''}>${r.fighterName} (${ui.className(r.weightClass)}${r.weightKg ? ', weighs ' + r.weightKg + ' kg' : ''}${r.status === 'matched' ? ', on the fight card' : ''})</option>`)}
-        </select>
-        <p class="field__error" hidden></p>
-      </div>`;
+        return html`<div class="corner-pick corner-pick--${name} field field--half">
+          <label class="field__label" for="f-${name}">${text}<span class="req" aria-hidden="true">*</span></label>
+          <select id="f-${name}" name="${name}" required>
+            <option value="">Choose a registered fighter</option>
+            ${cur && !regOf(cur) ? html`<option value="${cur}" selected>${saved.name || 'Fighter'} (no approved registration)</option>` : ''}
+            ${groups.map((g) => html`<optgroup label="${g.name}">${g.rows.map((r) => option(r, cur))}</optgroup>`)}
+          </select>
+          <p class="field__error" hidden></p>
+        </div>`;
       };
-      const b = bout || { segment: count ? 'main-card' : 'main-event', order: count + 1, rounds: 3, roundMinutes: 3, discipline: (ev.disciplines || [])[0] || ui.disciplines()[0] };
-      const r = b.result || {};
+      const days = eventDays(ev);
+      const day = ui.toISTInput(b.startsAt).slice(0, 10) || days[0] || '';
+      if (day && !days.includes(day)) days.push(day);
+      const time = fmt.time(b.startsAt) ? ui.toISTInput(b.startsAt).slice(11) : '';
+      const ageGroups = evRegs.some((r) => U.classParts(r.weightClass).group) || bouts.some(ui.boutAgeGroup);
+      const refs = referees.map((r) => [r.id, r.name]);
+      if (b.refereeId && !refs.some((r) => r[0] === b.refereeId)) refs.push([b.refereeId, b.refereeName]); // deleted since
       const list = [
-        { name: 'segment', label: 'Place on the card', type: 'select', options: [['main-event', 'Main event'], ['co-main', 'Co-main event'], ['main-card', 'Main card'], ['prelims', 'Prelims']] },
-        { name: 'order', label: 'Order on the card', type: 'number', min: 1, max: 99, step: 1, required: true, help: '1 is the top of the card.' },
-        { name: 'discipline', label: 'Discipline', type: 'select', required: true, options: (ev.disciplines && ev.disciplines.length ? ev.disciplines : ui.disciplines()) },
-        { name: 'weightClass', label: 'Weight class', type: 'select', required: true, options: [], help: 'From the event registration.' },
-        { name: 'catchweightKg', label: 'Catchweight limit', type: 'number', min: 30, max: 250, step: 0.1, suffix: 'kg', optional: true, help: 'The weight both fighters agreed to.' },
+        { name: 'order', label: 'Bout number', type: 'number', min: 1, max: 9999, step: 1, required: true, inputmode: 'numeric', help: 'Bouts run in this order.' },
+        days.length > 1 ? { name: 'day', label: 'Day', type: 'select', options: days.sort().map((d) => [d, fmt.wday(d)]) } : null,
+        { name: 'time', label: 'Start time', type: 'time', optional: true, help: 'India time. Leave it empty if you don\u2019t know it yet.' },
+        { name: 'refereeId', label: 'Referee', type: 'select', optional: true, placeholder: 'Not chosen yet', options: refs, help: refs.length ? '' : 'Add your referees in the Referees tab.' },
+        { name: 'weightClass', label: 'Weight category', type: 'select', required: true, options: [], help: 'From the event registration.' },
+        { name: 'catchweightKg', label: 'Catchweight limit', type: 'number', min: 10, max: 250, step: 0.1, suffix: 'kg', optional: true, help: 'The weight both fighters agreed to.' },
+        { name: 'discipline', label: 'Discipline', type: 'select', required: true, options: ev.disciplines && ev.disciplines.length ? ev.disciplines : ui.disciplines() },
         { name: 'rounds', label: 'Rounds', type: 'number', min: 1, max: 12, step: 1, required: true },
         { name: 'roundMinutes', label: 'Minutes per round', type: 'number', min: 0.5, max: 10, step: 0.5, required: true },
-        { name: 'titleFight', type: 'toggle', label: 'Title fight', span: 'half' }
-      ];
-      const resultList = [
-        { name: 'winner', label: 'Winner', type: 'select', options: [['', 'Not decided yet'], ['red', 'Red corner'], ['blue', 'Blue corner'], ['draw', 'Draw'], ['nc', 'No contest']] },
-        { name: 'method', label: 'Method', type: 'select', options: [['', 'Choose'], 'KO/TKO', 'Submission', 'Decision (unanimous)', 'Decision (split)', 'Decision (majority)', 'Disqualification', 'Doctor stoppage', 'Corner stoppage'] },
-        { name: 'round', label: 'Round', type: 'number', min: 1, max: 12, step: 1, optional: true },
-        { name: 'time', label: 'Time in round', optional: true, placeholder: '2:31', pattern: '^\\d{1,2}:\\d{2}$', msg: 'Use minutes:seconds, like 2:31.' }
-      ];
+        // A championship is listed by age group, a fight night by these parts
+        ageGroups ? null : { name: 'segment', label: 'Part of the night', type: 'select', options: ICF.SEGMENTS.slice().reverse().map((s) => [s, ui.label('segment', s)]) },
+        { name: 'titleFight', type: 'toggle', label: 'Title fight', span: 'full' }
+      ].filter(Boolean);
       const dlg = ui.dialog({
-        title: bout ? 'Edit bout' : 'Add bout to ' + ev.title,
+        title: bout ? 'Edit bout ' + bout.order : 'Add bout to ' + ev.title,
         wide: true,
         body: html`<form class="form-grid" id="bout-form" novalidate>
-          <div class="corner-pick corner-pick--red field--half">${pick('red', b.red, 'Red corner')}</div>
-          <div class="corner-pick corner-pick--blue field--half">${pick('blue', b.blue, 'Blue corner')}</div>
+          ${pick('red', b.red, 'Red corner')}
+          ${pick('blue', b.blue, 'Blue corner')}
           ${reviewText ? html`<p class="form-note">Only fighters approved for this event are listed. ${reviewText}</p>` : ''}
-          ${ui.fields(list, b)}
-          <h3 class="form-legend">Result<span>Fill in after the bout. Leave the winner empty until then.</span></h3>
-          ${ui.fields(resultList, { winner: r.winner || '', method: r.method || '', round: r.round || '', time: r.time || '' })}
+          ${ui.fields(list, Object.assign({}, b, { day, time }))}
           <div class="form-actions field--full"><button class="btn btn--ghost" type="button" data-close>Cancel</button><button class="btn btn--red" type="submit">${bout ? 'Save bout' : 'Add bout'}</button></div>
         </form>`
       });
       const form = $('#bout-form', dlg);
-      // The weight class comes from the two fighters' registrations. Catchweight is offered only when they entered different classes.
+      // The weight category comes from the two fighters' registrations. Catchweight is offered only when they entered different ones.
       const wcSel = form.elements.weightClass;
       const wcHelp = $('.field__help', wcSel.closest('.field'));
       const catchField = form.elements.catchweightKg.closest('.field');
       const showCatch = () => { catchField.hidden = wcSel.value !== 'catchweight'; };
       const setClasses = (first) => {
         const ids = [form.elements.red.value, form.elements.blue.value];
-        const entered = Array.from(new Set(ids.map((id) => (regOf(id) || {}).weightClass).filter(Boolean)));
+        const classes = Array.from(new Set(ids.map((id) => (regOf(id) || {}).weightClass).filter(Boolean)));
         const sameFighters = bout && ids[0] === ((b.red || {}).fighterId || '') && ids[1] === ((b.blue || {}).fighterId || '');
-        const opts = entered.slice();
-        if (entered.length > 1) opts.push('catchweight');
-        // a saved bout keeps its class while its fighters stay the same
+        const opts = classes.slice();
+        if (classes.length > 1) opts.push('catchweight');
+        // a saved bout keeps its category while its fighters stay the same
         if (sameFighters && b.weightClass && !opts.includes(b.weightClass)) opts.push(b.weightClass);
         // neither fighter has a registration to read it from: keep what was saved
         if (!opts.length && b.weightClass) opts.push(b.weightClass);
         const label = (id) => ui.className(id) + (ui.classLimit(id) ? ' (up to ' + ui.classLimit(id) + ' kg)' : '');
-        wcSel.innerHTML = String(html`${opts.length === 1 ? '' : html`<option value="">${opts.length ? 'Choose a weight class' : 'Choose the fighters first'}</option>`}${opts.map((id) => html`<option value="${id}">${label(id)}</option>`)}`);
+        wcSel.innerHTML = String(html`${opts.length === 1 ? '' : html`<option value="">${opts.length ? 'Choose a weight category' : 'Choose the fighters first'}</option>`}${opts.map((id) => html`<option value="${id}">${label(id)}</option>`)}`);
         wcSel.value = first && opts.includes(b.weightClass) ? b.weightClass : opts.length === 1 ? opts[0] : '';
-        wcHelp.textContent = entered.length > 1 ? 'These fighters registered in different weight classes. Choose one, or catchweight.' : 'From the event registration.';
+        wcHelp.textContent = classes.length > 1 ? 'These fighters registered in different categories. Choose one, or catchweight.' : 'From the event registration.';
         showCatch();
       };
       setClasses(true);
@@ -1188,30 +1341,39 @@
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!ui.validate(form)) return;
-        const d = ui.readForm(form, list.concat(resultList));
-        if (d.weightClass !== 'catchweight') d.catchweightKg = null;
-        const redId = form.elements.red.value;
-        const blueId = form.elements.blue.value;
-        if (redId === blueId) return ui.showFieldError(form.elements.blue.closest('.field'), 'Choose a different fighter for each corner.');
-        if (d.winner && d.winner !== 'nc' && d.winner !== 'draw' && !d.method) return ui.showFieldError(form.elements.method.closest('.field'), 'Choose how the bout was won.');
+        const d = ui.readForm(form, list);
+        const wrong = (name, text) => {
+          form.elements[name].focus();
+          ui.showFieldError(form.elements[name].closest('.field'), text);
+        };
+        const ids = [form.elements.red.value, form.elements.blue.value];
+        if (ids[0] === ids[1]) return wrong('blue', 'Choose a different fighter for each corner.');
+        const taken = bouts.find((x) => x.order === Number(d.order) && !(bout && x.id === bout.id));
+        if (taken) return wrong('order', 'Bout ' + taken.order + ' is already ' + U.boutNames(taken) + '. Choose another number.');
         const corner = (id, prev) => {
           const f = fighters.find((x) => x.id === id);
-          if (!f) return prev && prev.fighterId === id ? prev : { fighterId: id };
-          return { fighterId: f.id, name: U.fullName(f), nickname: f.nickname || '', club: f.clubName || '', record: U.recordText(f), thumb: f.thumb || '' };
+          return f ? { fighterId: id, name: U.fullName(f), club: f.clubName || '', record: U.recordText(f) } : prev;
         };
-        const data = Object.assign({}, d, {
+        const ref = refs.find((r) => r[0] === d.refereeId);
+        // The kickboxing event, when both fighters registered for the same one
+        const sets = ids.map((id) => (regOf(id) ? regOf(id).ruleset || '' : b.ruleset || ''));
+        const data = Object.assign({}, b, d, {
           eventId: ev.id,
-          red: corner(redId, b.red),
-          blue: corner(blueId, b.blue),
-          result: d.winner ? { winner: d.winner, method: d.method, round: d.round, time: d.time } : null
+          startsAt: d.time ? ui.fromISTInput((d.day || day) + 'T' + d.time) : d.day || day,
+          category: U.classParts(d.weightClass).group || U.classParts((regOf(ids[0]) || {}).weightClass).group,
+          ruleset: d.discipline === 'Kickboxing' && sets[0] === sets[1] ? sets[0] : '',
+          catchweightKg: d.weightClass === 'catchweight' ? d.catchweightKg : null,
+          refereeName: ref ? ref[1] : '',
+          red: corner(ids[0], b.red),
+          blue: corner(ids[1], b.blue)
         });
+        const cleared = bout && bout.result && (ids[0] !== bout.red.fighterId || ids[1] !== bout.blue.fighterId);
         const btn = $('button[type=submit]', form);
         ui.setBusy(btn, true);
         try {
           await store.saveBout(bout ? bout.id : null, data);
           dlg.close();
-          drop('regs');
-          ui.toast(bout ? 'Bout saved.' : 'Bout added to the card.');
+          ui.toast(cleared ? 'Bout saved. Its result was cleared, because the fighters changed.' : bout ? 'Bout saved.' : 'Bout ' + d.order + ' added.');
           await rerender();
         } catch (err) {
           ui.toast(ui.errorText(err), 'error');
@@ -1220,7 +1382,93 @@
       });
     }
 
-    // v: the video to edit, or null to add one. preset: starting values for a new video (from a fight card).
+    function winnerDialog(ev, b) {
+      const r = b.result || {};
+      const choice = (value, cls, name, note) => html`<label class="role-pick__opt ${cls}"><input type="radio" name="winner" value="${value}" ${r.winner === value ? raw('checked') : ''}><span><strong>${name}</strong>${note ? html`<small>${note}</small>` : ''}</span></label>`;
+      const list = [
+        { name: 'method', label: 'How it was won', type: 'select', optional: true, placeholder: 'Not given', options: ['Points', 'KO/TKO', 'Submission', 'Decision (unanimous)', 'Decision (split)', 'Decision (majority)', 'Doctor stoppage', 'Corner stoppage', 'Disqualification', 'Walkover'], span: 'full' },
+        { name: 'round', label: 'Round it ended', type: 'number', min: 1, max: 12, step: 1, optional: true, inputmode: 'numeric' },
+        { name: 'time', label: 'Time in that round', optional: true, placeholder: '2:31', pattern: '^\\d{1,2}:\\d{2}$', msg: 'Use minutes:seconds, like 2:31.' }
+      ];
+      const dlg = ui.dialog({
+        title: 'Winner of bout ' + b.order,
+        body: html`<form class="form-grid" id="winner-form" novalidate>
+          <fieldset class="field field--full win-pick">
+            <legend class="sr-only">Winner</legend>
+            <div class="role-pick">
+              ${choice('red', 'role-pick__opt--red', b.red.name, 'Red corner')}
+              ${choice('blue', 'role-pick__opt--blue', b.blue.name, 'Blue corner')}
+              ${choice('draw', '', 'Draw')}
+              ${choice('nc', '', 'No contest')}
+            </div>
+            <p class="field__error" hidden></p>
+          </fieldset>
+          ${ui.fields(list, { method: r.method || '', round: r.round || '', time: r.time || '' })}
+          <div class="form-actions field--full">
+            ${b.result ? html`<button class="btn btn--danger" type="button" data-clear>Remove result</button>` : ''}
+            <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+            <button class="btn btn--red" type="submit">Save</button>
+          </div>
+        </form>`
+      });
+      const form = $('#winner-form', dlg);
+      const save = async (btn, result, text) => {
+        ui.setBusy(btn, true);
+        try {
+          await store.saveResult(ev.id, b.id, result);
+          dlg.close();
+          ui.toast(text);
+          await rerender();
+        } catch (err) {
+          ui.toast(ui.errorText(err), 'error');
+          ui.setBusy(btn, false);
+        }
+      };
+      const clear = $('[data-clear]', form);
+      if (clear) clear.addEventListener('click', () => save(clear, null, 'Result of bout ' + b.order + ' removed.'));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const winner = form.elements.winner.value;
+        const ok = ui.validate(form);
+        if (!winner) return ui.showFieldError($('.win-pick', form), 'Choose who won.');
+        if (!ok) return;
+        const names = { red: b.red.name + ' wins', blue: b.blue.name + ' wins', draw: 'draw', nc: 'no contest' };
+        save($('button[type=submit]', form), Object.assign(ui.readForm(form, list), { winner }), 'Bout ' + b.order + ': ' + names[winner] + '.');
+      });
+    }
+
+    function refereeDialog(r) {
+      const list = [
+        { name: 'name', label: 'Name', required: true, maxlength: 60, span: 'full', autocomplete: 'off' },
+        Object.assign({}, ICF.forms.PHONE, { name: 'phone', label: 'Phone number', optional: true, help: 'Only ICF admins see it.' }),
+        { name: 'licenceNo', label: 'Licence number', optional: true, maxlength: 40, autocomplete: 'off', help: 'Only ICF admins see it.' }
+      ];
+      const dlg = ui.dialog({
+        title: r ? 'Edit referee' : 'Add referee',
+        body: html`<form class="form-grid" id="referee-form" novalidate>
+          ${ui.fields(list, r || {})}
+          <div class="form-actions field--full"><button class="btn btn--ghost" type="button" data-close>Cancel</button><button class="btn btn--red" type="submit">${r ? 'Save referee' : 'Add referee'}</button></div>
+        </form>`
+      });
+      const form = $('#referee-form', dlg);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!ui.validate(form)) return;
+        const btn = $('button[type=submit]', form);
+        ui.setBusy(btn, true);
+        try {
+          await store.saveReferee(r ? r.id : null, ui.readForm(form, list));
+          dlg.close();
+          drop('referees');
+          ui.toast(r ? 'Referee saved.' : 'Referee added.');
+          await rerender();
+        } catch (err) {
+          ui.toast(ui.errorText(err), 'error');
+          ui.setBusy(btn, false);
+        }
+      });
+    }
+
     function productDialog(p) {
       const list = [
         { name: 'photo', type: 'image', shape: 'square', label: 'Photo', optional: true, help: 'A square photo works best. Without one, the ICF logo shows.' },
@@ -1264,9 +1512,10 @@
       });
     }
 
-    async function videoDialog(v, preset) {
+    // v: the video to edit, or null to add one
+    async function videoDialog(v) {
       const [events, fighters] = await Promise.all([get('events'), get('fighters')]);
-      const cur = v || Object.assign({ kind: 'fight', eventId: '', boutId: '', fighterIds: [] }, preset);
+      const cur = v || { kind: 'fight', eventId: '', boutId: '', fighterIds: [] };
       const byDate = (a, b) => String(b.startsAt).localeCompare(String(a.startsAt));
       const byName = (a, b) => U.fullName(a).localeCompare(U.fullName(b));
       const list = [
@@ -1298,7 +1547,6 @@
       const el = form.elements;
       const preview = $('#video-preview', form);
       const athleteField = el.fighterId.closest('.field');
-      const boutName = (b) => [b.red, b.blue].map((c) => (c && c.name) || 'To be announced').join(' vs ');
       let bouts = [];
       let autoTitle = '';
 
@@ -1313,14 +1561,14 @@
         const b = bouts.find((x) => x.id === el.boutId.value);
         athleteField.hidden = !!b;
         if (b && (!el.title.value.trim() || el.title.value === autoTitle)) {
-          autoTitle = boutName(b);
+          autoTitle = U.boutNames(b);
           el.title.value = autoTitle;
         }
       }
       async function loadBouts(eventId, selected) {
         el.boutId.disabled = true;
-        bouts = eventId ? await store.listBouts(eventId).catch(() => []) : [];
-        el.boutId.innerHTML = String(html`<option value="">${eventId && !bouts.length ? 'This event has no bouts yet' : 'Not linked to a bout'}</option>${bouts.map((b) => html`<option value="${b.id}">${boutName(b)}${b.result ? ', ' + ui.resultText(b.result) : ''}</option>`)}`);
+        bouts = eventId ? (await store.getBoutList(eventId).catch(() => ({ bouts: [] }))).bouts : [];
+        el.boutId.innerHTML = String(html`<option value="">${eventId && !bouts.length ? 'This event has no bouts yet' : 'Not linked to a bout'}</option>${bouts.map((b) => html`<option value="${b.id}">${U.boutNames(b)}${b.result ? ', ' + ui.resultText(b.result) : ''}</option>`)}`);
         el.boutId.value = bouts.some((b) => b.id === selected) ? selected : '';
         el.boutId.disabled = !bouts.length;
         boutChanged();
@@ -1373,7 +1621,7 @@
             <div class="form-actions field--full"><button class="btn btn--ghost" type="button" data-close>Cancel</button><button class="btn btn--red" type="submit">Save changes</button></div></form>`
         });
         const form = $('#admin-fighter-form', dlg);
-        ui.bindImagePickers(form, ICF.forms.PRESETS);
+        ICF.forms.bindFighter(form, f);
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           if (!ui.validate(form)) return;

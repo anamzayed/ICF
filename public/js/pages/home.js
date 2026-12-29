@@ -21,6 +21,7 @@
       const starts = Date.parse(up.dataset.starts);
       if (now >= Date.parse(up.dataset.ends)) up.hidden = true;
       else {
+        $('#upcoming-bouts').hidden = !events.some((e) => e.id === up.dataset.event && e.boutsOn);
         // days, hours, minutes and seconds to the start; "On now" during the event
         const clock = $('[data-clock]', up);
         const put = (u, v) => ($('[data-u="' + u + '"]', clock).textContent = String(v).padStart(2, '0'));

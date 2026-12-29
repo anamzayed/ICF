@@ -1,10 +1,10 @@
-/* Single event: poster, details, results (past events), tickets, registration */
+/* Single event: poster, details, bout list or results, tickets, registration */
 (function () {
   'use strict';
   const ICF = window.ICF;
 
   ICF.pages.event = async function ({ store, ui }) {
-    const { html, $, fmt, icon, enc } = ui;
+    const { html, $, $$, fmt, icon, enc } = ui;
     const root = $('#event-root');
     const ev = await store.getEvent(ui.param('id'));
     if (!ev) {
@@ -18,7 +18,7 @@
     }
     ui.setTitle(ev.title);
 
-    const [bouts, videos] = await Promise.all([store.listBouts(ev.id), store.listVideos({ eventId: ev.id })]);
+    const [bouts, videos] = await Promise.all([ev.boutsOn ? store.listBouts(ev.id) : [], store.listVideos({ eventId: ev.id })]);
     // One "Watch" button per bout: a full fight beats highlights; otherwise the newest video wins.
     const boutVideo = {};
     videos.forEach((v) => {
@@ -34,7 +34,8 @@
       return v ? html`<a class="btn btn--ghost btn--sm bout__watch" href="videos.html?v=${enc(v.id)}" data-video="${v.id}">${icon('play')}${WATCH[v.kind] || 'Watch the video'}</a>` : '';
     };
     const past = ui.isPast(ev);
-    const free = ui.isFreeEntry(ev) && !ui.isPast(ev);
+    const free = ui.isFreeEntry(ev) && !past;
+    const lastDay = ev.endsOn > ui.toISTInput(ev.startsAt).slice(0, 10) ? ev.endsOn : '';
     const tickets = ui.ticketsOpenNow(ev) && !free;
     const reg = ui.registrationOpenNow(ev);
     const tiers = ICF.util.tierList(ev.tiers);
@@ -42,7 +43,7 @@
       .filter((p, i, all) => !all.some((q, j) => j !== i && q.toLowerCase().includes(p.toLowerCase()) && (q.length > p.length || j < i)));
     const statusTag = ev.status === 'cancelled'
       ? html`<span class="pill pill--rejected">Cancelled</span>`
-      : past ? html`<span class="pill pill--muted">Completed</span>` : html`<span class="tag tag--live">Upcoming</span>`;
+      : past ? html`<span class="pill pill--muted">Completed</span>` : html`<span class="tag tag--live">${ui.isOn(ev) ? 'On now' : 'Upcoming'}</span>`;
     const paragraphs = (t) => String(t || '').split(/\n\s*\n/).filter(Boolean).map((p) => html`<p>${p}</p>`);
 
     root.innerHTML = String(html`
@@ -55,12 +56,12 @@
             <h1 class="event-hero__title">${ev.title}</h1>
             ${ev.tagline ? html`<p class="lead">${ev.tagline}</p>` : ''}
             <dl class="facts">
-              <div class="facts__row"><dt>${icon('calendar')}Date</dt><dd>${fmt.dateLong(ev.startsAt)}</dd></div>
+              <div class="facts__row"><dt>${icon('calendar')}Date</dt><dd>${fmt.dateLong(ev.startsAt)}${lastDay ? html` to ${fmt.dateLong(lastDay)}` : ''}</dd></div>
               <div class="facts__row"><dt>${icon('clock')}Starts</dt><dd>${fmt.time(ev.startsAt) ? fmt.time(ev.startsAt) + ' IST' : 'To be announced'}</dd></div>
               <div class="facts__row"><dt>${icon('pin')}Venue</dt><dd>${place.length ? place.join(', ') : 'To be announced'}
                 ${ev.mapUrl ? html`<a class="link" href="${ev.mapUrl}" target="_blank" rel="noopener">Directions</a>` : ''}</dd></div>
             </dl>
-            ${!past && ev.status === 'upcoming' ? html`<div class="countdown countdown--left" data-countdown></div>` : ''}
+            ${!past && ev.status === 'upcoming' && !ui.isOn(ev) ? html`<div class="countdown countdown--left" data-countdown></div>` : ''}
             <div class="hero__actions hero__actions--left">
               ${tickets ? html`<a class="btn btn--red btn--lg" href="tickets.html?event=${enc(ev.id)}">${icon('ticket')}Book tickets</a>` : ''}
               ${free ? html`<span class="free-badge">${icon('ticket')}Free entry, no ticket needed</span>` : ''}
@@ -70,12 +71,18 @@
         </div>
       </section>
 
-      ${past ? html`<section class="section section--tight" aria-labelledby="card-title">
+      ${past || bouts.length ? html`<section class="section section--tight" id="bouts" aria-labelledby="bouts-title">
         <div class="container">
-          <div class="section-head"><h2 class="h2" id="card-title">Results</h2></div>
+          <div class="section-head section-head--split">
+            <div>
+              <h2 class="h2" id="bouts-title">${past ? 'Results' : 'Bout list'}</h2>
+              ${past ? '' : html`<p class="lead">Times are India time and can change on the day. Winners appear here after each bout.</p>`}
+            </div>
+            ${bouts.length > 8 ? html`<label class="mini-field bouts-find"><span>Find a fighter, club or category</span><input type="search" id="bouts-find" autocomplete="off"></label>` : ''}
+          </div>
           ${bouts.length
-            ? html`<div class="card-list">${ui.fightCard(bouts, { actions: watch })}</div>`
-            : ui.empty({ icon: 'users', title: 'No results were posted for this event' })}
+            ? html`${ui.boutList(bouts, { actions: watch })}<p class="muted" id="bouts-none" role="status" hidden>No bout matches that.</p>`
+            : ui.empty({ icon: 'list', title: 'No results were posted for this event' })}
         </div>
       </section>` : ''}
 
@@ -122,7 +129,7 @@
           <div class="panel panel--split">
             <div>
               <h2 class="h3" id="reg-title">Registration is open</h2>
-              <p class="muted">${ev.registrationDeadline ? html`Register by ${fmt.plain(ev.registrationDeadline)}. ` : ''}ICF reviews every registration and builds the card from them.</p>
+              <p class="muted">${ev.registrationDeadline ? html`Register by ${fmt.plain(ev.registrationDeadline)}. ` : ''}ICF reviews every registration and builds the bout list from them.</p>
             </div>
             <dl class="facts facts--compact">
               ${ev.disciplines && ev.disciplines.length ? html`<div class="facts__row"><dt>Disciplines</dt><dd>${ev.disciplines.join(', ')}</dd></div>` : ''}
@@ -141,8 +148,28 @@
       </section>` : ''}`);
 
     ui.bindVideos(root, videos, vctx);
+    // Search the bout list: every word has to be in the row or its heading
+    const find = $('#bouts-find', root);
+    if (find) find.addEventListener('input', () => {
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      $$('#bouts .seg', root).forEach((seg) => {
+        const title = $('.seg__title', seg);
+        let inSeg = 0;
+        $$('.bout', seg).forEach((row) => {
+          const text = ((title ? title.firstChild.textContent : '') + ' ' + row.textContent).toLowerCase();
+          row.hidden = !words.every((w) => text.includes(w));
+          if (!row.hidden) inSeg += 1;
+        });
+        seg.hidden = !inSeg;
+        shown += inSeg;
+      });
+      $('#bouts-none', root).hidden = shown > 0;
+    });
     const cd = $('[data-countdown]', root);
     if (cd) ui.countdown(cd, ev.startsAt);
+    // Links from other pages end in #bouts, which exists only now. After the countdown: that makes the page longer.
+    if (location.hash === '#bouts' && $('#bouts', root)) $('#bouts', root).scrollIntoView();
 
     if (ev.posterId) {
       const full = await store.getMedia(ev.posterId);

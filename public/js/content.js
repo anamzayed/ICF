@@ -19,6 +19,7 @@
       title: 'ICF Open National Amateur Kickboxing Championship 2027',
       tagline: 'Saturday 6 and Sunday 7 February 2027. Open to martial arts clubs, coaches and athletes from across India.',
       startsAt: '2027-02-06',
+      endsOn: '2027-02-07',
       venue: 'Chinmaya School',
       address: 'Pottammal, Kozhikode, Kerala',
       city: 'Kozhikode',

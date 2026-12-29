@@ -11,7 +11,7 @@
 
     const disciplines = Array.from(new Set(ui.disciplines().concat(...all.map((f) => f.disciplines || [])))).filter(Boolean);
     const opt = (v, l) => html`<option value="${v}">${l}</option>`;
-    form.elements.wc.innerHTML = String(html`<option value="">All weight classes</option>${ui.classes().map((c) => opt(c.id, c.name))}`);
+    form.elements.wc.innerHTML = String(html`<option value="">All weight categories</option>${ui.fighterClasses(all).map((c) => opt(c, c))}`);
     form.elements.disc.innerHTML = String(html`<option value="">All disciplines</option>${disciplines.map((d) => opt(d, d))}`);
     form.elements.q.value = params.get('q') || '';
     // Set values rather than the selected attribute, so "Clear filters" (form.reset) goes back to "All".
@@ -29,7 +29,7 @@
       const sort = form.elements.sort.value;
       let rows = all.filter((f) => {
         if (q && ![ICF.util.fullName(f), f.nickname, f.clubName, f.city].join(' ').toLowerCase().includes(q)) return false;
-        if (wc && (ui.classFor(f.weightKg) || {}).id !== wc) return false;
+        if (wc && ui.fighterClass(f) !== wc) return false;
         if (disc && !(f.disciplines || []).includes(disc)) return false;
         if (level && f.level !== level) return false;
         if (gender && f.gender !== gender) return false;

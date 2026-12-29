@@ -1,5 +1,14 @@
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "bouts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "fighterIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "hidden", "order": "ASCENDING" }
+      ]
+    }
+  ],
   "fieldOverrides": [
     { "collectionGroup": "media", "fieldPath": "data", "indexes": [] },
     { "collectionGroup": "fighters", "fieldPath": "thumb", "indexes": [] },
@@ -7,8 +16,7 @@
     { "collectionGroup": "clubs", "fieldPath": "thumb", "indexes": [] },
     { "collectionGroup": "events", "fieldPath": "cover", "indexes": [] },
     { "collectionGroup": "events", "fieldPath": "description", "indexes": [] },
-    { "collectionGroup": "bouts", "fieldPath": "red", "indexes": [] },
-    { "collectionGroup": "bouts", "fieldPath": "blue", "indexes": [] },
+    { "collectionGroup": "bouts", "fieldPath": "list", "indexes": [] },
     { "collectionGroup": "messages", "fieldPath": "message", "indexes": [] }
   ]
 }

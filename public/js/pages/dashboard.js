@@ -10,8 +10,8 @@
     const root = $('#dash-root');
     const role = session.role;
     const TABS = {
-      fighter: [['profile', 'My profile', 'user'], ['registrations', 'Event registrations', 'calendar'], ['bouts', 'Bouts', 'bolt'], ['tickets', 'Tickets', 'ticket'], ['account', 'Account', 'settings']],
-      club: [['club', 'Club', 'shield'], ['fighters', 'Fighters', 'users'], ['registrations', 'Event registrations', 'calendar'], ['bouts', 'Bouts', 'bolt'], ['tickets', 'Tickets', 'ticket'], ['account', 'Account', 'settings']],
+      fighter: [['profile', 'My profile', 'user'], ['registrations', 'Event registrations', 'calendar'], ['bouts', 'Bouts', 'list'], ['tickets', 'Tickets', 'ticket'], ['account', 'Account', 'settings']],
+      club: [['club', 'Club', 'shield'], ['fighters', 'Fighters', 'users'], ['registrations', 'Event registrations', 'calendar'], ['bouts', 'Bouts', 'list'], ['tickets', 'Tickets', 'ticket'], ['account', 'Account', 'settings']],
       other: [['tickets', 'Tickets', 'ticket'], ['account', 'Account', 'settings']]
     };
     const tabs = TABS[role] || TABS.other;
@@ -115,7 +115,7 @@
             </div>
           </form>`);
         const form = $('#profile-form');
-        ui.bindImagePickers(form, forms.PRESETS);
+        forms.bindFighter(form, me);
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           if (!ui.validate(form)) return;
@@ -175,7 +175,9 @@
           $('[data-go]', panel).addEventListener('click', (e) => { e.preventDefault(); show('club', true); });
           return;
         }
-        const roster = (await store.listFighters({ scope: 'mine' })).sort((a, b) => ICF.util.fullName(a).localeCompare(ICF.util.fullName(b)));
+        const [mine, regs] = await Promise.all([store.listFighters({ scope: 'mine' }), store.listRegistrations({ scope: 'mine' })]);
+        const codes = ui.entryNumbers(regs);
+        const roster = mine.sort((a, b) => ICF.util.fullName(a).localeCompare(ICF.util.fullName(b)));
         panel.innerHTML = String(html`
           <div class="panel-head">
             <div><h2 class="h3">Your fighters</h2><p class="muted">${roster.length} ${roster.length === 1 ? 'fighter' : 'fighters'} in ${club.name}. New profiles go public after ICF verifies them.</p></div>
@@ -184,7 +186,8 @@
           ${roster.length
             ? ui.table([
                 { label: 'Fighter', cell: (f) => html`<span class="cell-person">${ui.photo(f.thumb, ICF.util.fullName(f), 'neutral', 'photo--xs')}<span><strong>${ICF.util.fullName(f)}</strong>${f.nickname ? html`<span class="muted"> \u201c${f.nickname}\u201d</span>` : ''}</span></span>` },
-                { label: 'Class', cell: (f) => (ui.classFor(f.weightKg) || {}).name || '—' },
+                { label: 'Entry no.', cell: (f) => ui.entryCell(codes[f.id]) },
+                { label: 'Weight category', cell: (f) => ui.fighterClass(f) || '—' },
                 { label: 'Record', cell: (f) => html`<span class="num">${ICF.util.recordText(f)}</span>` },
                 { label: 'Status', cell: (f) => (f.verified ? html`<span class="tag tag--verified">${icon('shield')}Verified</span>` : '') },
                 { label: '', cls: 'cell-actions', cell: (f) => html`<a class="btn btn--ghost btn--sm" href="register.html?fighter=${enc(f.id)}">Register</a>
@@ -203,7 +206,7 @@
               <div class="form-actions field--full"><button class="btn btn--ghost" type="button" data-close>Cancel</button><button class="btn btn--red" type="submit">${f ? 'Save changes' : 'Add fighter'}</button></div></form>`
           });
           const form = $('#fighter-form', dlg);
-          ui.bindImagePickers(form, forms.PRESETS);
+          forms.bindFighter(form, f);
           form.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!ui.validate(form)) return;
@@ -244,13 +247,14 @@
         const regs = await store.listRegistrations({ scope: 'mine' });
         panel.innerHTML = String(html`
           <div class="panel-head">
-            <div><h2 class="h3">Event registrations</h2><p class="muted">Every event registration and its status.</p></div>
+            <div><h2 class="h3">Event registrations</h2><p class="muted">Every event registration and its status. ICF gives an entry number when it approves one.</p></div>
           </div>
           ${regs.length
             ? ui.table([
                 { label: 'Event', cell: (r) => html`<a class="link" href="event.html?id=${enc(r.eventId)}">${r.eventTitle}</a>` },
                 { label: 'Fighter', cell: (r) => r.fighterName },
-                { label: 'Class', cell: (r) => html`${ui.className(r.weightClass)}<span class="muted"> ${r.discipline}</span>` },
+                { label: 'Entry no.', cell: (r) => (['approved', 'matched'].includes(r.status) && r.entryNo ? html`<strong class="num">${r.entryNo}</strong>` : html`<span class="muted">\u2014</span>`) },
+                { label: 'Category', cell: (r) => html`${ui.className(r.weightClass)}<span class="muted"> ${ui.disciplineText(r)}</span>` },
                 { label: 'Sent', cell: (r) => fmt.stamp(r.createdAt) },
                 { label: 'Status', cell: (r) => html`${ui.pill('reg', r.status)}${r.adminNote ? html`<span class="cell-note">${r.adminNote}</span>` : ''}` }
               ], regs)
@@ -259,17 +263,19 @@
 
       async bouts() {
         const mine = role === 'club' ? await store.listFighters({ scope: 'mine' }) : [await store.getFighter(session.uid)].filter(Boolean);
-        const all = [];
-        for (const f of mine) (await store.listFighterBouts(f.id)).forEach((b) => all.push({ f, b }));
-        const evIds = Array.from(new Set(all.map((x) => x.b.eventId)));
+        // by id, so a bout between two fighters of one club shows once
+        const all = Object.values(Object.fromEntries((await Promise.all(mine.map((f) => store.listFighterBouts(f.id)))).flat().map((b) => [b.id, b])));
+        const evIds = Array.from(new Set(all.map((b) => b.eventId)));
         const evs = {};
         (await Promise.all(evIds.map((id) => store.getEvent(id)))).forEach((e) => e && (evs[e.id] = e));
-        const rows = all.filter((x) => evs[x.b.eventId]).sort((x, y) => String(evs[y.b.eventId].startsAt).localeCompare(String(evs[x.b.eventId].startsAt)));
+        // newest event first, its bouts in running order
+        const groups = Object.values(evs).sort((x, y) => String(y.startsAt).localeCompare(String(x.startsAt)))
+          .map((ev) => ({ ev, bouts: all.filter((b) => b.eventId === ev.id).sort((x, y) => x.order - y.order) }));
         panel.innerHTML = String(html`
-          <div class="panel-head"><div><h2 class="h3">Bouts</h2><p class="muted">Bouts ICF has put on a fight card${role === 'club' ? ' for your fighters' : ' for you'}.</p></div></div>
-          ${rows.length
-            ? html`<div class="card-list">${rows.map(({ b }) => html`<p class="bout-event"><a class="link" href="event.html?id=${enc(b.eventId)}">${evs[b.eventId].title}</a> <span class="muted">${fmt.date(evs[b.eventId].startsAt)}</span></p>${ui.boutRow(b)}`)}</div>`
-            : ui.empty({ icon: 'bolt', title: 'No bouts yet', text: 'When ICF matches a registration, the bout shows here and on the event page.' })}`);
+          <div class="panel-head"><div><h2 class="h3">Bouts</h2><p class="muted">${role === 'club' ? 'Your fighters\u2019' : 'Your'} bouts in ICF events, with their times and results.</p></div></div>
+          ${groups.length
+            ? html`<div class="card-list">${groups.map(({ ev, bouts }) => html`<section class="next-bout"><h3 class="next-bout__title"><a class="link" href="event.html?id=${enc(ev.id)}#bouts">${ev.title}</a>, ${fmt.date(ev.startsAt)}</h3>${bouts.map((b) => ui.boutRow(b, { day: !!ev.endsOn }))}</section>`)}</div>`
+            : ui.empty({ icon: 'list', title: 'No bouts yet', text: 'When ICF puts ' + (role === 'club' ? 'one of your fighters' : 'you') + ' in a bout, it shows here and in the bout list on the event page.' })}`);
       },
 
       async tickets() {

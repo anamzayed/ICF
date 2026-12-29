@@ -38,7 +38,7 @@
         } else if (ui.isPast(ev)) outcome = 'pending';
         return { b, side, opp, ev, outcome };
       })
-      .sort((x, y) => String(y.ev.startsAt).localeCompare(String(x.ev.startsAt)));
+      .sort((x, y) => String(y.ev.startsAt).localeCompare(String(x.ev.startsAt)) || y.b.order - x.b.order);
     const icf = rows.reduce((acc, r) => {
       if (r.outcome === 'win') acc.w += 1;
       if (r.outcome === 'loss') acc.l += 1;
@@ -47,7 +47,6 @@
     }, { w: 0, l: 0, d: 0 });
     const upcoming = rows.filter((r) => r.outcome === 'upcoming').reverse();
     const history = rows.filter((r) => r.outcome !== 'upcoming');
-    const wc = ui.classFor(f.weightKg);
     const own = session && (session.uid === f.ownerUid || session.isAdmin);
     const OUT = { win: 'Win', loss: 'Loss', draw: 'Draw', nc: 'No contest', pending: 'Result pending' };
     const names = { [f.id]: name };
@@ -78,7 +77,7 @@
             </div>
             <p class="profile__icf">ICF record <strong class="num">${icf.w}-${icf.l}-${icf.d}</strong></p>
             <dl class="stats">
-              ${stat('Weight class', wc ? wc.name : '')}
+              ${stat('Weight category', ui.fighterClass(f))}
               ${stat('Weight', fmt.kg(f.weightKg))}
               ${stat('Height', fmt.cm(f.heightCm))}
               ${stat('Reach', fmt.cm(f.reachCm))}
@@ -98,9 +97,8 @@
 
       ${upcoming.length ? html`<section class="section section--tight" aria-labelledby="next-bout">
         <div class="container">
-          <h2 class="h3" id="next-bout">Next bout</h2>
-          ${upcoming.map((r) => html`<p class="muted"><a class="link" href="event.html?id=${enc(r.ev.id)}">${r.ev.title}</a>, ${fmt.date(r.ev.startsAt)}</p>
-            <div class="card-list">${ui.boutRow(r.b)}</div>`)}
+          <h2 class="h3" id="next-bout">${upcoming.length > 1 ? 'Next bouts' : 'Next bout'}</h2>
+          <div class="card-list">${upcoming.map((r) => html`<div class="next-bout"><h3 class="next-bout__title"><a class="link" href="event.html?id=${enc(r.ev.id)}#bouts">${r.ev.title}</a>, ${fmt.date(r.b.startsAt || r.ev.startsAt)}</h3>${ui.boutRow(r.b)}</div>`)}</div>
         </div>
       </section>` : ''}
 
@@ -109,7 +107,7 @@
           <h2 class="h3" id="history">ICF fight history</h2>
           ${history.length
             ? ui.table([
-                { label: 'Date', cell: (r) => fmt.plain(r.ev.startsAt) },
+                { label: 'Date', cell: (r) => fmt.plain(r.b.startsAt || r.ev.startsAt) },
                 { label: 'Event', cell: (r) => html`<a class="link" href="event.html?id=${enc(r.ev.id)}">${r.ev.title}</a>` },
                 { label: 'Opponent', cell: (r) => (r.opp.fighterId ? html`<a class="link" href="fighter.html?id=${enc(r.opp.fighterId)}">${r.opp.name}</a>` : r.opp.name) },
                 { label: 'Result', cell: (r) => html`<span class="outcome outcome--${r.outcome}">${OUT[r.outcome]}</span>` },

@@ -2,7 +2,7 @@
 
 The website of the International Combat Federation (ICF), Kozhikode.
 
-Fans see upcoming fight nights, fight cards, fighter profiles and fight videos, and book tickets. Fighters and clubs create an account, build profiles and register for bouts in each weight class. ICF runs everything from an admin panel: events, registrations, ticket payments and shop orders.
+Fans see upcoming events, bout lists with times and winners, fighter profiles and fight videos, and book tickets. Fighters and clubs create an account, build profiles and register for events in each weight category. ICF runs everything from an admin panel: events, registrations and entry numbers, bout lists, referees, ticket payments and shop orders.
 
 It uses only free services: Firebase Hosting, Firebase Authentication and Cloud Firestore on the free Spark plan. There is nothing to install or build to run the site itself.
 
@@ -24,7 +24,7 @@ Demo log-ins (Log in page, or the buttons under "Demo log-ins"). The password fo
 | --- | --- | --- |
 | Fighter | `fighter@icf.demo` | Edit the profile, register for an event, see bouts |
 | Club | `club@icf.demo` | Add fighters to the roster, register them |
-| ICF admin | `admin@icf.demo` | Approve registrations, confirm tickets |
+| ICF admin | `admin@icf.demo` | Approve registrations, build the bout list, set winners, confirm tickets |
 
 You can also create new accounts in preview mode. To start the preview again from scratch: log in as the admin, open **Settings** and press **Reset preview data**.
 
@@ -121,7 +121,7 @@ In **Admin → Settings**:
 - **UPI ID** and name for ticket payments (see section 4). Without a UPI ID, bookings are "pay at the entrance".
 - Phone and WhatsApp numbers, if you want them shown on the site.
 - The announcement bar, for news such as weigh-in times.
-- **Weight classes** and **disciplines**. The site starts with common MMA weight limits and MMA, Kickboxing, Muay Thai, Boxing and Grappling. Change them to match ICF's rules.
+- **Weight classes** and **disciplines**. The site starts with common MMA weight limits and MMA, Kickboxing, Muay Thai, Boxing and Grappling. Change them to match ICF's rules. Fighter profiles use these weight classes, and so do events you add yourself, such as a fight night. The championship uses the weight categories on its poster.
 
 ### Step 9: Create your first event
 
@@ -135,18 +135,24 @@ The site files include three ICF Pro Fight Series broadcasts from YouTube. Open 
 
 ---
 
-**"Website under construction" cover:** every page shows it until someone signs in with the preview username and password. To open the site to everyone, change `ON` to `false` in `public/js/cover.js` and deploy again.
+**"Website under construction" cover:** every page shows it until someone signs in with the preview username and password. The sign-in ends when the website's tab is closed, or after 30 minutes without use. To open the site to everyone, change `ON` to `false` in `public/js/cover.js` and deploy again.
 
 ---
 
-## 3. Running fight nights
+## 3. Running events
 
-1. **Fighter profiles:** new profiles stay hidden until an admin presses **Verify** in **Admin → Fighters**. Featured fighters appear on the home page.
-2. **Registrations:** fighters and clubs register for an event and a weight class. Approve or decline them in **Admin → Registrations**. Fighters see their status in their dashboard.
-3. **Tickets:** see section 4.
-4. **At the door:** scan the ticket's QR code with a phone camera. It opens the ticket on the site: let people in only if it says **Booking confirmed**. Or search the booking code in **Admin → Tickets**.
-5. **Fight videos:** the video must be on YouTube as **Public** or **Unlisted**, on ICF's channel or any channel that allows embedding (such as a broadcaster's). On YouTube, press **Share** and copy the link. In **Admin → Videos**, press **Add video**, paste the link, and choose the type (full fight, full event, highlights, weigh-in, interview or promo). Link it to an event, and to a bout for a full fight. The video then shows on the **Fight videos** page, on the event page (with a **Watch the fight** button on that bout) and on the athletes' profiles. A video linked to a hidden event (for example a promo for a fight night you haven't announced) stays off the site until you show that event. Deleting an event also removes its videos from the site. The videos stay on YouTube, so they use none of the free plan's storage.
-6. **Messages:** the contact form on the About page sends messages to **Admin → Messages**.
+1. **Fighter profiles:** new profiles stay hidden until an admin presses **Verify** in **Admin → Fighters**. Featured fighters appear on the home page. Every fighter picks a **weight category** in the profile. The choices are the weight classes in **Admin → Settings** (Flyweight, Lightweight and so on), and the form suggests the one the weight fits. **Admin → Fighters** and the Athletes page can show one category at a time.
+2. **Registrations:** fighters and clubs register for an event and a weight category. The championship uses the age groups and kg categories on its poster. Approve or decline them in **Admin → Event registrations**. Fighters see their status in their dashboard.
+3. **Entry numbers:** pressing **Approve** gives the fighter the next number, like `ICFNAC000501`. ICF and the fighter see it; it is not on the public bout list. A deleted registration's number isn't given to someone else. To use other letters or another first number for an event, open **Admin → Events → Edit → Entry numbers**. The count goes back to the first number only when every registration with those letters has been deleted, for example after trying things out.
+4. **Coach and manager:** clubs and individual fighters fill in the coach's name and number and the manager's name and number in their dashboard. Press the eye button in **Admin → Clubs** or **Admin → Fighters** to see them. Only ICF and the account's owner can see the numbers and the manager's name.
+5. **Referees:** add each referee once in **Admin → Referees** (name, phone, licence number). Visitors see only the name, on the bouts you choose them for.
+6. **Bout list:** open **Admin → Bout list** and choose the event. Approved fighters without a bout are listed at the bottom by weight category: press **Make a bout** next to a category, or **Add bout** to choose any two. Set the bout number, start time and referee. The arrows move a bout earlier or later; the number and time stay with the place, so the two bouts swap them. The event page shows the list as soon as it has a bout. To prepare it in private, switch off **Show this bout list on the website**.
+7. **Winners:** press **Set winner** next to the bout and choose who won. The result shows on the event page straight away (visitors who already have the page open need to reload it). **Change** corrects a mistake.
+8. **Events of more than one day:** set **Last day** in **Admin → Events → Edit**, so the event stays "On now" until that day ends and each bout can have its own day.
+9. **Tickets:** see section 4.
+10. **At the door:** scan the ticket's QR code with a phone camera. It opens the ticket on the site: let people in only if it says **Booking confirmed**. Or search the booking code in **Admin → Tickets**.
+11. **Fight videos:** the video must be on YouTube as **Public** or **Unlisted**, on ICF's channel or any channel that allows embedding (such as a broadcaster's). On YouTube, press **Share** and copy the link. In **Admin → Videos**, press **Add video**, paste the link, and choose the type (full fight, full event, highlights, weigh-in, interview or promo). Link it to an event, and to a bout for a full fight. The video then shows on the **Fight videos** page, on the event page (with a **Watch the fight** button on that bout) and on the athletes' profiles. A video linked to a hidden event (for example a promo for a fight night you haven't announced) stays off the site until you show that event. Deleting an event also removes its videos from the site. The videos stay on YouTube, so they use none of the free plan's storage.
+12. **Messages:** the contact form on the About page sends messages to **Admin → Messages**.
 
 ---
 
@@ -173,6 +179,7 @@ Refunds are made by ICF directly through UPI. The site only records the cancella
 | --- | --- |
 | Email, Instagram, address on every page | `public/js/config.js` (`site`) |
 | Admin email addresses | `public/js/config.js` (`adminEmails`) **and** the list at the top of `firestore.rules` |
+| Entry number letters and first number for new events | `public/js/config.js` (`entryNumbers`). For one event: Admin → Events → Edit |
 | Home page text | `public/index.html` |
 | About page and mission | `public/about.html` |
 | Privacy policy, participation terms, ticket terms | `public/legal.html` |
@@ -188,6 +195,8 @@ After any change, upload again with `firebase deploy --only hosting` (or `fireba
 
 - **PIN code:** confirmed as **673011**, Kerala, India.
 - **Kickboxing Championship 2027 tickets:** free entry (confirmed by ICF). Nobody books: the Book tickets page shows a "Free entry, no ticket needed" pass with dates, venue and directions. A paid event added later still gets the booking form. The start time shows as "To be announced" until a time is added in Admin → Events → Edit. On the live site, add the event once from Admin → Events (**Add the event**).
+- **Entry numbers** start at `ICFNAC000501`, taken from ICF's own example. Confirm the letters and the first number before you approve real registrations.
+- **Public bout list:** it shows every fighter's name and club, including children (the championship's age groups start at 6). If ICF or the parents don't want that, switch off **Show this bout list on the website**.
 - **Weight classes and disciplines** are suggestions. Set ICF's own in Admin → Settings.
 - **Legal pages** (`public/legal.html`) are a plain-language starting point, not legal advice. Have them reviewed, especially the refund policy and the rules for fighters under 18.
 - **"Kerala's best fight promotion"** appears on the home and About pages as ICF's own description. Keep it or soften it as you prefer.
@@ -196,7 +205,7 @@ After any change, upload again with `firebase deploy --only hosting` (or `fireba
 
 ## 7. Free plan notes
 
-- Hosting, Authentication with email and password, and Firestore are free on the Spark plan within daily limits (for example, on database reads). A promotion's site normally stays well inside them. Current limits: <https://firebase.google.com/pricing>.
+- Hosting, Authentication with email and password, and Firestore are free on the Spark plan within daily limits (for example, on database reads). A promotion's site normally stays well inside them. An event's whole bout list is one database record, so opening it counts as one read however many bouts it has. Current limits: <https://firebase.google.com/pricing>.
 - Photos and posters are shrunk in the browser before upload and kept in the database, so no paid file storage is needed. Upload clear photos; very large files are reduced automatically.
 - A custom domain such as `icf.in` costs money to buy from a domain seller. Connecting it is free: Firebase console → **Hosting → Add custom domain**. Then run `node tools/set-site-url.mjs https://your-domain` and deploy again, and add the domain under **Authentication → Settings → Authorized domains**.
 

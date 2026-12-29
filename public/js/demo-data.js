@@ -35,8 +35,9 @@
         verified: true, sample: true, createdAt: t0, updatedAt: t0
       }
     };
+    const contacts = { coachPhone: '+91 90000 00002', managerName: 'Sample manager', managerPhone: '+91 90000 00003' };
     const clubPrivate = {
-      'demo-club': { phone: '+91 90000 00000', email: 'club@icf.demo', address: 'Kozhikode, Kerala' }
+      'demo-club': Object.assign({ phone: '+91 90000 00000', email: 'club@icf.demo', address: 'Kozhikode, Kerala' }, contacts)
     };
 
     let n = 0;
@@ -55,7 +56,7 @@
     const SCA = 'Sample Combat Academy';
     const DFT = 'Demo Fight Team';
     const fighterRows = [
-      fighter('demo-fighter', 'demo-fighter', null, { firstName: 'Arjun', lastName: 'Menon', nickname: 'Storm', city: 'Kozhikode', heightCm: 175, weightKg: 69.5, reachCm: 178, disciplines: ['MMA'], level: 'pro', wins: 8, losses: 1, draws: 0, clubName: 'Independent', featured: true, bio: 'Sample profile. Pressure fighter with a wrestling base.' }),
+      fighter('demo-fighter', 'demo-fighter', null, { firstName: 'Arjun', lastName: 'Menon', nickname: 'Storm', city: 'Kozhikode', heightCm: 175, weightKg: 69.5, reachCm: 178, disciplines: ['MMA'], level: 'pro', wins: 8, losses: 1, draws: 0, clubName: 'Independent', coach: 'Sample coach', featured: true, bio: 'Sample profile. Pressure fighter with a wrestling base.' }),
       fighter('f-rahul', 'sample-team', DFT, { firstName: 'Rahul', lastName: 'Varghese', nickname: 'Titan', city: 'Thrissur', heightCm: 178, weightKg: 70, reachCm: 183, stance: 'southpaw', disciplines: ['MMA', 'Kickboxing'], level: 'pro', wins: 7, losses: 2, draws: 0, featured: true, bio: 'Sample profile. Long southpaw striker.' }),
       fighter('f-fathima', 'demo-club', SCA, { firstName: 'Fathima', lastName: 'Rasheed', nickname: 'Flash', gender: 'female', city: 'Malappuram', heightCm: 160, weightKg: 52, reachCm: 162, disciplines: ['MMA'], level: 'amateur', wins: 4, losses: 0, draws: 0, featured: true }),
       fighter('f-anjali', 'sample-team', DFT, { firstName: 'Anjali', lastName: 'Krishnan', gender: 'female', city: 'Kannur', heightCm: 158, weightKg: 51.5, disciplines: ['Kickboxing', 'MMA'], level: 'amateur', wins: 3, losses: 1, draws: 0 }),
@@ -73,11 +74,14 @@
       fighters[id] = f;
       fighterPrivate[id] = {
         dob: '2000-01-01', phone: '+91 90000 00000', email: '', emergencyName: 'Sample contact',
-        emergencyPhone: '+91 90000 00001', bloodGroup: 'O+', medical: '', guardianName: '', guardianPhone: ''
+        emergencyPhone: '+91 90000 00001', bloodGroup: 'O+', medical: '', guardianName: 'Sample guardian', guardianPhone: '+91 90000 00005'
       };
     });
+    Object.assign(fighterPrivate['demo-fighter'], contacts);
 
     const allClasses = ['atomweight', 'strawweight', 'flyweight', 'bantamweight', 'featherweight', 'lightweight', 'welterweight', 'middleweight', 'light-heavyweight', 'heavyweight'];
+    // Sample entries have letters of their own, so the first real entry gets the first real number (ICFNAC000501)
+    const sampleEntries = { entryLetters: 'SAMPLE', entryFirst: 1 };
     const events = {
       // For trying out ticket booking: three prices on sale and one sold out. No fighter registration.
       'e-tickets': {
@@ -92,7 +96,7 @@
           vip: { name: 'VIP', price: 1500, note: 'Sample price', soldOut: false, order: 2 },
           ringside: { name: 'Ringside', price: 3000, note: 'Sample price', soldOut: true, order: 3 }
         },
-        published: true, status: 'upcoming', sample: true, createdAt: t0, updatedAt: t0
+        published: true, status: 'upcoming', sample: true, ...sampleEntries, createdAt: t0, updatedAt: t0
       },
       'e-next': {
         title: 'ICF Fight Night (sample)', tagline: 'Sample event to preview the site. Not a real event.',
@@ -105,15 +109,15 @@
           premium: { name: 'Premium', price: 1000, note: 'Sample price', soldOut: false, order: 1 },
           'front-row': { name: 'Front row', price: 2500, note: 'Sample price', soldOut: false, order: 2 }
         },
-        published: true, status: 'upcoming', sample: true, createdAt: t0, updatedAt: t0
+        published: true, status: 'upcoming', sample: true, ...sampleEntries, createdAt: t0, updatedAt: t0
       },
       'e-later': {
         title: 'ICF Summer Series (sample)', tagline: 'Sample event. Registration is open in preview mode.',
         startsAt: at(110, '18:30'), venue: 'Sample venue', address: 'Kozhikode, Kerala', city: 'Kozhikode', mapUrl: '',
-        description: 'A second sample event with registration open and no fight card yet.',
+        description: 'A second sample event with registration open and no bout list yet.',
         cover: '', posterId: '', disciplines: ['MMA', 'Kickboxing', 'Muay Thai'], weightClasses: allClasses,
         registrationOpen: true, registrationDeadline: ymd(95), ticketsOpen: false, tiers: {},
-        published: true, status: 'upcoming', sample: true, createdAt: t0, updatedAt: t0
+        published: true, status: 'upcoming', sample: true, ...sampleEntries, createdAt: t0, updatedAt: t0
       },
       'e-past': {
         title: 'ICF Kerala Clash (sample)', tagline: 'Sample results to preview past events.',
@@ -121,31 +125,33 @@
         description: 'A sample past event with results.',
         cover: '', posterId: '', disciplines: ['MMA'], weightClasses: allClasses,
         registrationOpen: false, registrationDeadline: '', ticketsOpen: false, tiers: {},
-        published: true, status: 'completed', sample: true, createdAt: t0, updatedAt: t0
+        published: true, status: 'completed', sample: true, ...sampleEntries, createdAt: t0, updatedAt: t0
       }
     };
 
+    const referees = {
+      'ref-1': { name: 'Sample referee 1', phone: '+91 90000 00005', licenceNo: 'SAMPLE-R1', sample: true, createdAt: t0, updatedAt: t0 },
+      'ref-2': { name: 'Sample referee 2', phone: '+91 90000 00006', licenceNo: 'SAMPLE-R2', sample: true, createdAt: t0, updatedAt: t0 }
+    };
     function corner(id) {
       const f = fighters[id];
-      return {
-        fighterId: id, name: f.firstName + ' ' + f.lastName, nickname: f.nickname || '',
-        club: f.clubName || '', record: f.wins + '-' + f.losses + '-' + f.draws, thumb: ''
-      };
+      return { fighterId: id, name: f.firstName + ' ' + f.lastName, club: f.clubName || '', record: f.wins + '-' + f.losses + '-' + f.draws };
     }
-    function bout(eventId, order, segment, red, blue, extra) {
+    // order is the bout number: 1 is the first bout of the event
+    function bout(eventId, order, startsAt, segment, red, blue, refereeId, extra) {
       return Object.assign({
-        eventId, order, segment, discipline: 'MMA', weightClass: 'lightweight', catchweightKg: null,
-        rounds: 3, roundMinutes: 5, titleFight: false, red: corner(red), blue: corner(blue),
-        fighterIds: [red, blue], result: null, sample: true, createdAt: t0, updatedAt: t0
+        eventId, order, startsAt, segment, discipline: 'MMA', category: '', weightClass: 'lightweight', catchweightKg: null,
+        rounds: 3, roundMinutes: 5, titleFight: false, refereeId, refereeName: referees[refereeId].name,
+        red: corner(red), blue: corner(blue), fighterIds: [red, blue], result: null, sample: true, createdAt: t0, updatedAt: t0
       }, extra);
     }
     const bouts = {
-      'b-1': bout('e-next', 1, 'main-event', 'demo-fighter', 'f-rahul', { titleFight: true }),
-      'b-2': bout('e-next', 2, 'co-main', 'f-nikhil', 'f-shafi', { weightClass: 'welterweight' }),
-      'b-3': bout('e-next', 3, 'main-card', 'f-fathima', 'f-anjali', { weightClass: 'strawweight', roundMinutes: 3 }),
-      'b-4': bout('e-next', 4, 'prelims', 'f-adil', 'f-vishnu', { weightClass: 'featherweight', discipline: 'Kickboxing', roundMinutes: 2 }),
-      'b-5': bout('e-past', 1, 'main-event', 'f-sreejith', 'f-kevin', { weightClass: 'middleweight', result: { winner: 'red', method: 'Submission', round: 2, time: '3:12' } }),
-      'b-6': bout('e-past', 2, 'co-main', 'f-shafi', 'f-nikhil', { weightClass: 'welterweight', result: { winner: 'red', method: 'Decision (split)', round: 3, time: '5:00' } })
+      'b-4': bout('e-next', 1, at(45, '19:00'), 'prelims', 'f-adil', 'f-vishnu', 'ref-1', { weightClass: 'featherweight', discipline: 'Kickboxing', roundMinutes: 2 }),
+      'b-3': bout('e-next', 2, at(45, '19:15'), 'main-card', 'f-fathima', 'f-anjali', 'ref-2', { weightClass: 'strawweight', roundMinutes: 3 }),
+      'b-2': bout('e-next', 3, at(45, '19:35'), 'co-main', 'f-nikhil', 'f-shafi', 'ref-1', { weightClass: 'welterweight' }),
+      'b-1': bout('e-next', 4, at(45, '20:00'), 'main-event', 'demo-fighter', 'f-rahul', 'ref-2', { titleFight: true }),
+      'b-6': bout('e-past', 1, at(-70, '18:30'), 'co-main', 'f-shafi', 'f-nikhil', 'ref-1', { weightClass: 'welterweight', result: { winner: 'red', method: 'Decision (split)', round: 3, time: '5:00' } }),
+      'b-5': bout('e-past', 2, at(-70, '18:55'), 'main-event', 'f-sreejith', 'f-kevin', 'ref-2', { weightClass: 'middleweight', result: { winner: 'red', method: 'Submission', round: 2, time: '3:12' } })
     };
 
     // No sample videos: the preview shows ICF's real videos from js/content.js.
@@ -164,6 +170,11 @@
       reg('e-next', 'demo-fighter', 'matched', { boutId: 'b-1' }),
       reg('e-next', 'f-vishnu', 'matched', { boutId: 'b-4', discipline: 'Kickboxing', weightClass: 'featherweight' }),
       reg('e-next', 'f-fathima', 'matched', { boutId: 'b-3', weightClass: 'strawweight' }),
+      reg('e-next', 'f-rahul', 'matched', { boutId: 'b-1' }),
+      reg('e-next', 'f-anjali', 'matched', { boutId: 'b-3', weightClass: 'strawweight' }),
+      reg('e-next', 'f-nikhil', 'matched', { boutId: 'b-2', weightClass: 'welterweight' }),
+      reg('e-next', 'f-shafi', 'matched', { boutId: 'b-2', weightClass: 'welterweight' }),
+      reg('e-next', 'f-adil', 'matched', { boutId: 'b-4', discipline: 'Kickboxing', weightClass: 'featherweight' }),
       reg('e-later', 'f-kevin', 'pending', { weightClass: 'middleweight', notes: 'Sample registration.' }),
       reg('e-later', 'f-sanjay', 'pending', { notes: 'Sample registration from a fighter awaiting verification.' }),
       reg('e-later', 'demo-fighter', 'approved', {})
@@ -202,7 +213,7 @@
       password: 'demo1234',
       accounts: [['admin@icf.demo', 'demo-admin'], ['fighter@icf.demo', 'demo-fighter'], ['club@icf.demo', 'demo-club']],
       db: {
-        users, clubs, clubPrivate, fighters, fighterPrivate, events, bouts, registrations, tickets, messages, videos, products, orders, media: {},
+        users, clubs, clubPrivate, fighters, fighterPrivate, events, bouts, registrations, tickets, messages, videos, products, orders, referees, boutLists: {}, counters: {}, media: {},
         settings: {
           phone: '', whatsapp: '', upiId: 'preview-only@invalid', upiName: 'International Combat Federation',
           ticketNote: 'Preview mode: this UPI ID is not real. Do not pay.', announcement: '', announcementOn: false,

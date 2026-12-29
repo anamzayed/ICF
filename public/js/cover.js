@@ -1,6 +1,9 @@
 /* =========================================================================
-   "Website under construction" cover, shown on every page until someone
+   ICFFC.COM "Coming Soon" cover, shown on every page until someone
    signs in with the preview username and password.
+
+   The sign-in ends when the website's tab is closed, and after IDLE
+   minutes without use. Then the cover asks again.
 
    To open the website to everyone: change ON to false and deploy again.
 
@@ -11,14 +14,42 @@
 (function () {
   'use strict';
   const ON = true;
-  const PASS = '22ea5752e0113de2150c60411e942a28093276c739df4beb8c08eb2052f2a986';
+  const PASS = '336d14230544305f5eb51ceab243447147f80f01489ae8d98efe7333966ec9d3';
   const SALT = 'icf-cover-v1';
   const ROUNDS = 300000;
-  const KEY = 'icf.cover'; // remembers the sign-in in this browser
+  const KEY = 'icf.cover'; // this tab's sign-in: when it was last used
+  const IDLE = 30; // minutes
+  const NEWTAB = 'icf.cover.tab'; // lets a tab opened from a signed-in one start signed in
 
-  let known = '';
-  try { known = localStorage.getItem(KEY) || sessionStorage.getItem(KEY); } catch (e) { /* storage blocked */ }
-  if (!ON || known === PASS) return;
+  const store = (name) => { try { return window[name]; } catch (e) { return null; } }; // null: storage blocked
+  const tab = store('sessionStorage');
+  const shared = store('localStorage');
+  const put = (box, k, v) => { try { box.setItem(k, v); } catch (e) { /* not kept */ } };
+  const recent = (box, k, ms) => {
+    const age = Date.now() - Number((box && box.getItem(k)) || 0);
+    return age >= 0 && age < ms;
+  };
+  const signedIn = () => recent(tab, KEY, IDLE * 60000);
+
+  if (!ON) return;
+  if (shared) shared.removeItem(KEY); // sign-ins used to be kept for good
+  if (!signedIn() && recent(shared, NEWTAB, 15000)) put(tab, KEY, Date.now());
+  if (shared) shared.removeItem(NEWTAB);
+  if (signedIn()) {
+    const used = () => { if (signedIn()) put(tab, KEY, Date.now()); };
+    used();
+    ['pointerdown', 'keydown', 'scroll'].forEach((t) => addEventListener(t, used, { capture: true, passive: true }));
+    const link = (e) => {
+      const a = e.target.closest && e.target.closest('a[href]');
+      if (a && a.origin === location.origin && (a.target === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) put(shared, NEWTAB, Date.now());
+    };
+    addEventListener('click', link, true);
+    addEventListener('auxclick', link, true);
+    const check = () => { if (!signedIn()) location.reload(); };
+    setInterval(check, 20000);
+    document.addEventListener('visibilitychange', check);
+    return;
+  }
 
   window.ICF_COVERED = true; // js/app.js doesn't start the page behind the cover
   document.documentElement.classList.add('is-covered');
@@ -31,17 +62,15 @@
   }
 
   function show() {
-    document.title = 'Website under construction | ICF';
+    document.title = 'ICFFC.COM — Coming Soon';
     const box = document.createElement('main');
     box.className = 'cover';
-    // The background: strips of construction tape across the whole screen
-    const words = '<span>Under construction</span>'.repeat(14);
-    const tapes = [1, 2, 3, 4, 5].map((n) => `<div class="cover__tape cover__tape--${n}">${words}</div>`).join('');
-    box.innerHTML = `<div class="cover__bg" aria-hidden="true">${tapes}</div>
+    box.innerHTML = `<div class="cover__stripes" aria-hidden="true"></div>
     <div class="cover__in">
-      <img class="cover__logo" src="assets/logo.svg" alt="International Combat Federation" width="84" height="84">
-      <h1 class="cover__title">Website under construction</h1>
-      <p class="cover__text">The new International Combat Federation website is being built. Please check back soon.</p>
+      <img class="cover__logo" src="assets/icffc-logo.jpeg" alt="ICFFC.COM" width="1086" height="362">
+      <h1 class="cover__title">Coming <span>Soon</span></h1>
+      <div class="cover__bar" aria-hidden="true"></div>
+      <p class="cover__text">We're working hard on something new. Our website will be launching shortly — stay tuned.</p>
       <form class="cover__form" novalidate>
         <div class="field"><label class="field__label" for="cover-user">Username</label>
           <input id="cover-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
@@ -50,7 +79,9 @@
         <p class="cover__error" role="alert"></p>
         <button class="btn btn--red btn--lg btn--block" type="submit">Enter website</button>
       </form>
-    </div>`;
+    </div>
+    <footer class="cover__foot">&copy; ${new Date().getFullYear()} ICFFC.COM. All rights reserved.</footer>
+    <div class="cover__stripes" aria-hidden="true"></div>`;
     document.body.prepend(box);
     const form = box.querySelector('form');
     const error = box.querySelector('.cover__error');
@@ -70,8 +101,10 @@
       btn.disabled = true;
       try {
         if ((await codeFor(username.value, password.value)) === PASS) {
-          try { localStorage.setItem(KEY, PASS); } catch (err) { sessionStorage.setItem(KEY, PASS); }
-          location.reload();
+          put(tab, KEY, Date.now());
+          if (signedIn()) return location.reload();
+          error.textContent = 'This browser blocks storage for this website. Allow it, then try again.';
+          btn.disabled = false;
           return;
         }
         error.textContent = 'Wrong username or password.';

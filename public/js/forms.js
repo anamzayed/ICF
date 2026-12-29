@@ -10,10 +10,24 @@
 
   const PHONE = { pattern: '^\\+?[0-9 ]{10,15}$', msg: 'Enter a 10-digit mobile number.', inputmode: 'tel', type: 'tel', placeholder: '98765 43210' };
 
+  /* Coach and manager details: only ICF and the account's owner see the numbers and the manager's name */
+  const COACH_PHONE = Object.assign({}, PHONE, { name: 'coachPhone', label: 'Coach number', priv: true, optional: true, help: 'Private.' });
+  const MANAGER = [
+    { name: 'managerName', label: 'Manager name', priv: true, optional: true, maxlength: 60, help: 'Private.' },
+    Object.assign({}, PHONE, { name: 'managerPhone', label: 'Manager number', priv: true, optional: true, help: 'Private.' })
+  ];
+
   /* The one fighter form: individual fighters, clubs and the admin panel all use it.
-     Saving keeps the details it leaves out (record, height and so on), so nothing is lost. */
+     Saving keeps the details it leaves out (record, height and so on), so nothing is lost.
+     A club's fighters take their coach and manager from the club, so their form doesn't ask. */
   function fighterFields(opts) {
     opts = opts || {};
+    const own = opts.club ? [] : [
+      { name: 'clubName', label: 'Club or team', optional: true, maxlength: 80, span: 'full' },
+      { name: 'coach', label: 'Coach', optional: true, maxlength: 60 },
+      COACH_PHONE,
+      ...MANAGER
+    ];
     return [
       { name: 'photo', type: 'image', label: 'Photo', optional: true, help: 'A clear photo from the chest up, facing the camera.' },
       { name: 'firstName', label: 'First name', required: true, maxlength: 40, autocomplete: opts.self ? 'given-name' : 'off' },
@@ -21,24 +35,54 @@
       { name: 'gender', label: 'Division', type: 'radios', required: true, options: [['male', "Men's"], ['female', "Women's"]], span: 'half' },
       { name: 'dob', label: 'Date of birth', type: 'date', required: true, priv: true, max: ui.todayIST(), help: 'Sets the age group. Private.' },
       { name: 'weightKg', label: 'Weight', type: 'number', required: true, min: 10, max: 250, step: 0.1, suffix: 'kg', inputmode: 'decimal' },
+      { name: 'weightCategory', label: 'Weight category', type: 'select', required: true, placeholder: 'Choose a weight category', options: ui.classes().map((c) => [c.id, c.name + ' (up to ' + c.limitKg + ' kg)']), help: 'Suggested from the weight.' },
       Object.assign({ name: 'phone', label: 'Mobile number', required: true, priv: true, help: 'Private.' }, PHONE),
+      { name: 'bloodGroup', label: 'Blood group', type: 'select', priv: true, optional: true, placeholder: 'Choose a blood group', options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'], help: 'Private.' },
+      { name: 'address', label: 'Address', priv: true, optional: true, maxlength: 200, span: 'full', autocomplete: opts.self ? 'street-address' : 'off', placeholder: 'House, street, place, PIN code', help: 'The fighter\u2019s home address. Private.' },
       { name: 'city', label: 'District', required: true, maxlength: 60 },
       { name: 'state', label: 'State', maxlength: 60, value: 'Kerala' },
-      opts.club ? null : { name: 'clubName', label: 'Club or team', optional: true, maxlength: 80 },
-      opts.club ? null : { name: 'coach', label: 'Coach', optional: true, maxlength: 60 },
-      { name: 'guardianName', label: 'Parent name', priv: true, optional: true, maxlength: 60, help: 'For fighters under 18.' },
-      Object.assign({}, PHONE, { name: 'guardianPhone', label: 'Parent number', priv: true, optional: true })
-    ].filter(Boolean);
+      ...own,
+      { name: 'guardianName', label: 'Parent/guardian name', priv: true, required: true, maxlength: 60, help: 'Private.' },
+      Object.assign({}, PHONE, { name: 'guardianPhone', label: 'Parent/guardian number', priv: true, required: true, help: 'Private.' })
+    ];
+  }
+
+  /* Makes a fighter form work once it is on the page: the photo picker, and the weight category, which follows the
+     weight until someone picks another one. f: the fighter being edited, if any. */
+  function bindFighter(form, f) {
+    ui.bindImagePickers(form, PRESETS);
+    const { weightKg, weightCategory: sel } = form.elements;
+    const help = ui.$('.field__help', sel.closest('.field'));
+    const all = ui.classes();
+    // above the last limit there is only the heaviest class
+    const fits = () => (Number(weightKg.value) ? (ui.classFor(weightKg.value) || all[all.length - 1] || {}).id || '' : '');
+    let follow = true;
+    function note() {
+      follow = !sel.value || sel.value === fits();
+      const limit = ui.classLimit(sel.value);
+      help.textContent = !follow && limit && Number(weightKg.value) > limit ? 'The weight is over this limit.' : follow ? 'Suggested from the weight.' : '';
+    }
+    form.addEventListener('change', (e) => {
+      if (e.target !== sel && e.target !== weightKg) return;
+      if (e.target === weightKg && follow) sel.value = fits();
+      note();
+    });
+    const saved = f && ui.classOfFighter(f);
+    sel.value = saved ? saved.id : fits();
+    note();
   }
 
   function clubFields() {
     return [
       { name: 'logo', type: 'image', shape: 'square', label: 'Club logo', optional: true, help: 'Square images work best.' },
       { name: 'name', label: 'Club name', required: true, maxlength: 80, autocomplete: 'organization' },
-      { name: 'headCoach', label: 'Head coach', required: true, maxlength: 60 },
+      Object.assign({ name: 'phone', label: 'Phone number', required: true, priv: true, help: 'Private. Only you and ICF can see it.' }, PHONE),
       { name: 'city', label: 'District', required: true, maxlength: 60 },
       { name: 'state', label: 'State', maxlength: 60, value: 'Kerala' },
-      Object.assign({ name: 'phone', label: 'Phone number', required: true, priv: true, help: 'Private. Only you and ICF can see it.' }, PHONE),
+      { name: 'address', label: 'Club address', priv: true, optional: true, maxlength: 200, span: 'full', help: 'Private. Only you and ICF can see it.' },
+      { name: 'headCoach', label: 'Head coach', required: true, maxlength: 60 },
+      COACH_PHONE,
+      ...MANAGER,
       { name: 'disciplines', label: 'Disciplines taught', type: 'checks', options: ui.disciplines() }
     ];
   }
@@ -103,7 +147,7 @@
   async function saveClub(store, form, list, existing) {
     let { pub, priv } = split(form, list);
     if (existing) {
-      // Keep what this form no longer asks (year founded, Instagram, email, address): saving replaces the record
+      // Keep what this form no longer asks (year founded, Instagram, email): saving replaces the record
       let oldPriv = {};
       try { oldPriv = (await store.getClubPrivate(existing.id)) || {}; } catch (e) { /* keep the form's values */ }
       pub = Object.assign({}, existing, pub);
@@ -135,5 +179,5 @@
     return out;
   }
 
-  ICF.forms = { fighterFields, clubFields, split, saveFighter, saveClub, withPhoto, values, PRESETS, PHONE };
+  ICF.forms = { fighterFields, bindFighter, clubFields, split, saveFighter, saveClub, withPhoto, values, PRESETS, PHONE };
 })();

@@ -14,6 +14,10 @@
     // the same championship saved as an event: book it online, and don't list it twice
     const same = (e) => e.id === feature.dataset.event || ICF.util.lower(e.title) === ICF.util.lower(feature.dataset.title);
     const featured = featureOn ? events.find(same) : null;
+    if (featured && featured.boutsOn) {
+      $('#feature-bouts').href = 'event.html?id=' + ui.enc(featured.id) + '#bouts';
+      $('#feature-bouts').hidden = false;
+    }
     // Sample events stay out of this list; the preview still uses them elsewhere for trying things out.
     const upcoming = events.filter((e) => !e.sample && !ui.isPast(e) && e.status !== 'cancelled' && e !== featured);
     const list = $('#upcoming-list');
